@@ -1,0 +1,149 @@
+VFL 标签推断攻击命令
+====================
+
+攻击类型：PMC（被动模型补全）、AMC（主动模型补全）、DLI（直接标签推断）
+运行位置：项目根目录 D:\code\codex\lia\label-inference-attacks
+环境：vfl-label
+随机种子：42
+
+先激活环境：
+conda activate vfl-label
+
+一、训练 PMC/AMC 所需的 VFL 底模
+---------------------------------
+正常优化器底模用于 PMC；恶意本地优化器底模用于 AMC。各数据集需要分别训练这两种底模。
+
+CIFAR-10 正常底模（PMC）：
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --save-dir .\results
+
+CIFAR-10 恶意优化底模（AMC）：
+python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --save-dir .\results
+
+CINIC-10 正常底模（PMC；代码数据集名为 CINIC10L）：
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --save-dir .\results
+
+CINIC-10 恶意优化底模（AMC）：
+python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --save-dir .\results
+
+二、运行 PMC/AMC 模型补全攻击
+-------------------------------
+以下命令必须在相应的正常/恶意底模训练完成后运行。每类辅助标签 4 个，共 40 个。
+
+CIFAR-10 PMC（载入正常底模）：
+python -u .\Code\model_completion.py --dataset-name CIFAR10 --dataset-path .\data\CIFAR10 --resume-dir .\results\saved_models\ --resume-name CIFAR10_saved_framework_lr=0.1_normal_half=16.pth --n-labeled 40 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
+
+CIFAR-10 AMC（载入恶意优化底模）：
+python -u .\Code\model_completion.py --dataset-name CIFAR10 --dataset-path .\data\CIFAR10 --resume-dir .\results\saved_models\ --resume-name CIFAR10_saved_framework_lr=0.1_mal_half=16.pth --n-labeled 40 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
+
+CINIC-10 PMC（载入正常底模；每类 7 个，共 70 个，约为训练集的 0.08%）：
+python -u .\Code\model_completion.py --dataset-name CINIC10L --dataset-path .\data\CINIC10 --resume-dir .\results\saved_models\ --resume-name CINIC10L_saved_framework_lr=0.1_normal_half=16.pth --n-labeled 70 --party-num 2 --half 16 --k 5 --epochs 25 --manualSeed 42 --print-to-txt 1
+
+CINIC-10 AMC（载入恶意优化底模；每类 7 个，共 70 个，约为训练集的 0.08%）：
+python -u .\Code\model_completion.py --dataset-name CINIC10L --dataset-path .\data\CINIC10 --resume-dir .\results\saved_models\ --resume-name CINIC10L_saved_framework_lr=0.1_mal_half=16.pth --n-labeled 70 --party-num 2 --half 16 --k 5 --epochs 25 --manualSeed 42 --print-to-txt 1
+
+三、运行 DLI 直接标签推断
+---------------------------
+DLI 单独训练 1 轮，不依赖上面 PMC/AMC 的底模。--use-top-model False 会启用无模型切分场景。
+
+CIFAR-10 DLI：
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 4 --use-top-model False --if-cluster-outputsA False --save-dir .\results
+
+CINIC-10 DLI：
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 4 --use-top-model False --if-cluster-outputsA False --save-dir .\results
+
+输出位置：
+PMC/AMC 攻击日志写入 .\results\saved_models\<数据集名>_saved_models；DLI 准确率写在对应带 NoTopModel 的 .txt 文件中。
+
+注意：DLI 与 DS 不同。本仓库包含 PMC、AMC、DLI，没有 DS（Direction-based Scoring）的实现。
+
+AMC 的 NaN 处理：
+如果恶意底模训练出现 NaN，先在终端按 Ctrl+C 停止。不要用这次运行产生的权重；修正 Code\my_optimizers.py 后，从对应的 AMC 恶意底模训练命令重新开始。PMC 正常底模和 DLI 命令不受此修改影响。
+
+当前修正点：MaliciousSGD 开启 momentum 时，p.grad 可能直接引用 momentum_buffer。旧代码原地乘以恶意梯度缩放比例，会连带放大 momentum_buffer，导致缩放随 batch 累积并使训练发散。现在改为把当前梯度复制到 update_grad，只缩放这个副本，再用副本更新参数；历史梯度也保存未缩放版本，并对分母及 NaN/Inf 比例做保护。此前仅把 lr 从 0.1 降到 0.05 仍然 NaN，因此这次先应用上述代码修正，再从头训练；暂时不要把 lr=0.05 当作已验证方案。
+
+CIFAR-10 AMC 修正后重跑命令（从头训练，保持论文学习率 lr=0.1）：
+conda activate vfl-label
+python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --save-dir .\results
+
+如果修正后 lr=0.1 仍然 NaN，可尝试以下稳定性版本。它只把 AMC 底模学习率减半到 0.05，和论文原始学习率不同；PMC 正常底模仍保持 0.1：
+python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.05 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --save-dir .\results
+
+lr=0.05 版本训练成功后的 AMC 模型补全命令（注意载入文件名中的 lr=0.05）：
+python -u .\Code\model_completion.py --dataset-name CIFAR10 --dataset-path .\data\CIFAR10 --resume-dir .\results\saved_models\ --resume-name CIFAR10_saved_framework_lr=0.05_mal_half=16.pth --n-labeled 40 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
+
+四、KDk 防御复现（CIFAR-10 / CINIC-10）
+---------------------------------------
+已将 KDk 接入 Code\vfl_framework.py。--use-kdk True 会先训练/载入 ResNet-50 teacher，再预计算训练集软标签并缓存到 .\results\kdk_cache；之后只在 VFL 训练损失中使用软标签。验证、测试、攻击准确率仍使用原始硬标签。论文配置还需 --paper-resnet18 True；首次运行需要 ImageNet 预训练 ResNet-50 和 ResNet-18 权重可用。Teacher 设置按下载代码：20 轮、Adam lr=1e-4、MultiStepLR 在第 10/16 轮衰减至 0.1 倍。
+
+注意：KDk 的 --kdk-top-k 是匿名候选类别数（论文 CIFAR-10/CINIC-10 均为 3）；原有 --k 是 Top-k 准确率评估参数，两者不同。
+
+CIFAR-10 PMC + KDk（epsilon=0.45, KDk k=3）：
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --use-kdk True --kdk-epsilon 0.45 --kdk-top-k 3 --paper-resnet18 True --if-cluster-outputsA False --save-dir .\results
+
+CIFAR-10 AMC + KDk（epsilon=0.50, KDk k=3；恶意方 lr=0.05）：
+python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --malicious-lr 0.05 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --use-kdk True --kdk-epsilon 0.50 --kdk-top-k 3 --paper-resnet18 True --if-cluster-outputsA False --save-dir .\results
+
+CIFAR-10 DLI + KDk（epsilon=0.45, KDk k=3）：
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 4 --use-top-model False --if-cluster-outputsA False --use-kdk True --kdk-epsilon 0.45 --kdk-top-k 3 --paper-resnet18 True --save-dir .\results
+
+CINIC-10 PMC + KDk（epsilon=0.45, KDk k=3）：
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --use-kdk True --kdk-epsilon 0.45 --kdk-top-k 3 --paper-resnet18 True --if-cluster-outputsA False --save-dir .\results
+
+CINIC-10 AMC + KDk（epsilon=0.50, KDk k=3；恶意方 lr=0.05）：
+python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --malicious-lr 0.05 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --use-kdk True --kdk-epsilon 0.50 --kdk-top-k 3 --paper-resnet18 True --if-cluster-outputsA False --save-dir .\results
+
+CINIC-10 DLI + KDk（epsilon=0.45, KDk k=3）：
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 4 --use-top-model False --if-cluster-outputsA False --use-kdk True --kdk-epsilon 0.45 --kdk-top-k 3 --paper-resnet18 True --save-dir .\results
+
+CIFAR-10 PMC + KDk 模型补全（载入 epsilon=0.45 的 checkpoint）：
+python -u .\Code\model_completion.py --dataset-name CIFAR10 --dataset-path .\data\CIFAR10 --resume-dir .\results\saved_models\ --resume-name CIFAR10_saved_framework_lr=0.1_normal_kdk-eps=0.45_anon-k=3_resnet18-pretrained_half=16.pth --n-labeled 40 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
+
+CIFAR-10 AMC + KDk 模型补全（载入 epsilon=0.50 的 checkpoint）：
+python -u .\Code\model_completion.py --dataset-name CIFAR10 --dataset-path .\data\CIFAR10 --resume-dir .\results\saved_models\ --resume-name CIFAR10_saved_framework_lr=0.1_mal-lr=0.05_mal_kdk-eps=0.5_anon-k=3_resnet18-pretrained_half=16.pth --n-labeled 40 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
+
+CINIC-10 PMC + KDk 模型补全（载入 epsilon=0.45 的 checkpoint）：
+python -u .\Code\model_completion.py --dataset-name CINIC10L --dataset-path .\data\CINIC10 --resume-dir .\results\saved_models\ --resume-name CINIC10L_saved_framework_lr=0.1_normal_kdk-eps=0.45_anon-k=3_resnet18-pretrained_half=16.pth --n-labeled 70 --party-num 2 --half 16 --k 5 --epochs 25 --manualSeed 42 --print-to-txt 1
+
+CINIC-10 AMC + KDk 模型补全（载入 epsilon=0.50 的 checkpoint）：
+python -u .\Code\model_completion.py --dataset-name CINIC10L --dataset-path .\data\CINIC10 --resume-dir .\results\saved_models\ --resume-name CINIC10L_saved_framework_lr=0.1_mal-lr=0.05_mal_kdk-eps=0.5_anon-k=3_resnet18-pretrained_half=16.pth --n-labeled 70 --party-num 2 --half 16 --k 5 --epochs 25 --manualSeed 42 --print-to-txt 1
+
+DLI 的准确率写在带 NoTopModel 的结果 txt 中。
+
+无防御对照组需用相同 seed、数据划分、--paper-resnet18 True 和其余训练参数，只移除 KDk 开关及 epsilon/k 参数后重跑。项目默认 VFL bottom 是 ResNet20；论文配置命令显式切换为预训练 ResNet18。论文正文未完整列出所有训练超参，100 epoch、batch 32、SGD 等沿用项目原始 VFL 配置，不能把未报告项称为论文逐项确认值。每组实验分别记录主任务准确率和攻击准确率。
+
+五、补齐对照实验（与 KDk 使用相同的 ResNet-18 结构）
+------------------------------------------------------
+当前旧的无防御 CIFAR10/CINIC10L 底模是 ResNet-20，KDk 底模是 ResNet-18。若要在同一张表比较“无防御 vs KDk”，建议用以下命令重跑无防御 ResNet-18 对照；不要把旧 ResNet-20 的准确率直接当作严格配对对照。
+
+CIFAR-10 无防御 PMC 对照底模：
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --paper-resnet18 True --if-cluster-outputsA False --save-dir .\results
+
+CIFAR-10 无防御 AMC 对照底模（全局 lr=0.1，恶意方 lr=0.05）：
+python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --malicious-lr 0.05 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --paper-resnet18 True --if-cluster-outputsA False --save-dir .\results
+
+CIFAR-10 无防御 DLI 对照：
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 4 --use-top-model False --paper-resnet18 True --if-cluster-outputsA False --save-dir .\results
+
+CINIC-10 无防御 PMC 对照底模：
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --paper-resnet18 True --if-cluster-outputsA False --save-dir .\results
+
+CINIC-10 无防御 AMC 对照底模（全局 lr=0.1，恶意方 lr=0.05）：
+python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --malicious-lr 0.05 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --paper-resnet18 True --if-cluster-outputsA False --save-dir .\results
+
+CINIC-10 无防御 DLI 对照：
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 4 --use-top-model False --paper-resnet18 True --if-cluster-outputsA False --save-dir .\results
+
+上述四个新的 PMC/AMC 对照底模训练后，分别运行模型补全攻击：
+CIFAR-10 PMC：
+python -u .\Code\model_completion.py --dataset-name CIFAR10 --dataset-path .\data\CIFAR10 --resume-dir .\results\saved_models\ --resume-name CIFAR10_saved_framework_lr=0.1_normal_resnet18-pretrained_half=16.pth --n-labeled 40 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
+CIFAR-10 AMC：
+python -u .\Code\model_completion.py --dataset-name CIFAR10 --dataset-path .\data\CIFAR10 --resume-dir .\results\saved_models\ --resume-name CIFAR10_saved_framework_lr=0.1_mal-lr=0.05_mal_resnet18-pretrained_half=16.pth --n-labeled 40 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
+CINIC-10 PMC：
+python -u .\Code\model_completion.py --dataset-name CINIC10L --dataset-path .\data\CINIC10 --resume-dir .\results\saved_models\ --resume-name CINIC10L_saved_framework_lr=0.1_normal_resnet18-pretrained_half=16.pth --n-labeled 70 --party-num 2 --half 16 --k 5 --epochs 25 --manualSeed 42 --print-to-txt 1
+CINIC-10 AMC：
+python -u .\Code\model_completion.py --dataset-name CINIC10L --dataset-path .\data\CINIC10 --resume-dir .\results\saved_models\ --resume-name CINIC10L_saved_framework_lr=0.1_mal-lr=0.05_mal_resnet18-pretrained_half=16.pth --n-labeled 70 --party-num 2 --half 16 --k 5 --epochs 25 --manualSeed 42 --print-to-txt 1
+
+KDk 侧：CIFAR-10 PMC 与 CINIC-10 PMC 的 KDk 底模已存在，可直接运行本文件第四部分对应的模型补全命令。CINIC-10 AMC 的 KDk 底模也已存在。CIFAR-10 AMC 的 KDk 底模尚未找到；先运行第四部分的 CIFAR-10 AMC + KDk 训练命令，再运行其模型补全命令。
+
+指标填写说明：当前仓库的 model_completion.py 对 PMC/AMC 输出的是攻击模型在测试集上的 Top-1/Top-4 准确率；它没有独立计算另一列 ASR。因此如果表格中的 Top-1/Top-4 ACC 指攻击模型准确率，就填 model_completion 日志的 testing dataset 数值。如果 ACC 指 VFL 主任务准确率，则从 vfl_framework.py 测试集日志取值。只有在论文对 PMC/AMC 的 ASR 定义与这里的攻击准确率完全一致时，才可把它标作 ASR；否则要先明确 ASR 定义并补充相应统计代码，不能把同一数值无说明地重复填入 ACC 和 ASR。DLI 的直接推断攻击率从对应 NoTopModel 日志读取。
+

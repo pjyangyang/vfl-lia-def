@@ -129,3 +129,10 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
+results/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.pth
+*.pt
+*.ckpt

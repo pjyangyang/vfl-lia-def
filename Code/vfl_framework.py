@@ -1,12 +1,14 @@
 import argparse
 import ast
 import os
+import random
 import time
 import dill
 from time import time
 import sys
 sys.path.insert(0, "./")
 
+import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.parallel
@@ -14,6 +16,7 @@ import torch.backends.cudnn as cudnn
 import torch.optim as optim
 import torch.utils.data
 import matplotlib.pyplot as plt
+from torchvision.models import resnet18
 from sklearn.manifold import TSNE
 import pandas as pd
 from datasets import get_dataset
@@ -21,6 +24,7 @@ from my_utils import utils
 from models import model_sets
 import my_optimizers
 import possible_defenses
+from KDk.kdk import Kdk
 
 plt.switch_backend('agg')
 
@@ -49,6 +53,20 @@ def split_data(data):
     if args.test_upper_bound:
         x_b = torch.zeros_like(x_b)
     return x_a, x_b
+
+
+class IndexedDataset(torch.utils.data.Dataset):
+    """Return the stable dataset index needed to retrieve cached KDk labels."""
+
+    def __init__(self, dataset):
+        self.dataset = dataset
+
+    def __len__(self):
+        return len(self.dataset)
+
+    def __getitem__(self, index):
+        data, target = self.dataset[index]
+        return data, target, index
 
 
 class VflFramework(nn.Module):
@@ -80,20 +98,35 @@ class VflFramework(nn.Module):
         self.loss_func_top_model = nn.CrossEntropyLoss()
         self.loss_func_bottom_model = utils.keep_predict_loss
 
-        # bottom model A
-        self.malicious_bottom_model_a = model_sets.BottomModel(dataset_name=args.dataset).get_model(
-            half=args.half,
-            is_adversary=True
-        )
-        # bottom model B
-        self.benign_bottom_model_b = model_sets.BottomModel(dataset_name=args.dataset).get_model(
-            half=args.half,
-            is_adversary=False
-        )
+        # The KDk paper reports ResNet-18 bottom models for CIFAR-10/CINIC-10.
+        # Keep the repository's original ResNet-20 as the default for existing runs.
+        if args.paper_resnet18:
+            if args.dataset not in ['CIFAR10', 'CINIC10L']:
+                raise ValueError('--paper-resnet18 supports CIFAR10 and CINIC10L only.')
+
+            def make_paper_bottom():
+                bottom = resnet18(pretrained=True)
+                bottom.conv1 = nn.Conv2d(3, 64, kernel_size=3, stride=1,
+                                         padding=1, bias=False)
+                bottom.fc = nn.Linear(bottom.fc.in_features, 10)
+                return bottom
+
+            self.malicious_bottom_model_a = make_paper_bottom()
+            self.benign_bottom_model_b = make_paper_bottom()
+        else:
+            self.malicious_bottom_model_a = model_sets.BottomModel(dataset_name=args.dataset).get_model(
+                half=args.half,
+                is_adversary=True
+            )
+            self.benign_bottom_model_b = model_sets.BottomModel(dataset_name=args.dataset).get_model(
+                half=args.half,
+                is_adversary=False
+            )
         # top model
         self.top_model = model_sets.TopModel(dataset_name=args.dataset).get_model()
 
         # This setting is for adversarial experiments except sign SGD
+        malicious_lr = args.lr if args.malicious_lr is None else args.malicious_lr
         if args.use_mal_optim_top:
             self.optimizer_top_model = my_optimizers.MaliciousSGD(self.top_model.parameters(),
                                                                   lr=args.lr,
@@ -108,12 +141,12 @@ class VflFramework(nn.Module):
             if args.use_mal_optim:
                 self.optimizer_malicious_bottom_model_a = my_optimizers.MaliciousSGD(
                     self.malicious_bottom_model_a.parameters(),
-                    lr=args.lr, momentum=args.momentum,
+                    lr=malicious_lr, momentum=args.momentum,
                     weight_decay=args.weight_decay)
             else:
                 self.optimizer_malicious_bottom_model_a = optim.SGD(
                     self.malicious_bottom_model_a.parameters(),
-                    lr=args.lr, momentum=args.momentum,
+                    lr=malicious_lr, momentum=args.momentum,
                     weight_decay=args.weight_decay)
             if args.use_mal_optim_all:
                 self.optimizer_benign_bottom_model_b = my_optimizers.MaliciousSGD(
@@ -170,7 +203,7 @@ class VflFramework(nn.Module):
             out = out_a + out_b
         return out
 
-    def simulate_train_round_per_batch(self, data, target):
+    def simulate_train_round_per_batch(self, data, target, target_for_loss=None):
         timer_mal = 0
         timer_benign = 0
         # simulate: bottom models forward, top model forward, top model backward and update, bottom backward and update
@@ -206,6 +239,8 @@ class VflFramework(nn.Module):
         time_cost2 = end2 - start2
         timer_benign += time_cost2
         # -top model-
+        if target_for_loss is None:
+            target_for_loss = target
         # (we omit interactive layer for it doesn't effect our attack or possible defenses)
         # by concatenating output of bottom a/b(dim=10+10=20), we get input of top model
         input_tensor_top_model_a.data = output_tensor_bottom_model_a.data
@@ -218,11 +253,11 @@ class VflFramework(nn.Module):
             loss_framework = model_sets.update_top_model_one_batch(optimizer=self.optimizer_top_model,
                                                                    model=self.top_model,
                                                                    output=output_framework,
-                                                                   batch_target=target,
+                                                                   batch_target=target_for_loss,
                                                                    loss_func=self.loss_func_top_model)
         else:
             output_framework = input_tensor_top_model_a + input_tensor_top_model_b
-            loss_framework = self.loss_func_top_model(output_framework, target)
+            loss_framework = self.loss_func_top_model(output_framework, target_for_loss)
             loss_framework.backward()
 
         # read grad of: input of top model(also output of bottom models), which will be used as bottom model's target
@@ -324,7 +359,8 @@ def test_per_epoch(test_loader, framework, k=5, loss_func_top_model=None):
     correct_topk = 0
     count = 0
     with torch.no_grad():
-        for data, target in test_loader:
+        for batch in test_loader:
+            data, target = batch[0], batch[1]
             if args.dataset == 'Yahoo':
                 for i in range(len(data)):
                     data[i] = data[i].long().cuda()
@@ -382,26 +418,50 @@ def set_loaders():
     dataset_setup = get_dataset.get_dataset_setup_by_name(args.dataset)
     train_dataset = dataset_setup.get_transformed_dataset(args.path_dataset, None, True)
     test_dataset = dataset_setup.get_transformed_dataset(args.path_dataset, None, False)
+    soft_labels = None
+    if args.use_kdk:
+        if args.dataset not in ['CIFAR10', 'CINIC10L']:
+            raise ValueError('KDk integration currently supports CIFAR10 and CINIC10L only.')
+        kdk = Kdk(
+            dataset=args.dataset,
+            half=args.half,
+            num_classes=dataset_setup.num_classes,
+            epsilon=args.kdk_epsilon,
+            top_k=args.kdk_top_k,
+            batch_size=args.batch_size,
+            workers=args.workers,
+            seed=args.manualSeed,
+            cache_dir=os.path.join(args.save_dir, 'kdk_cache'),
+        )
+        soft_labels = kdk.prepare(train_dataset, torch.device('cuda' if torch.cuda.is_available() else 'cpu'))
+        train_dataset = IndexedDataset(train_dataset)
     if args.dataset == 'Criteo':
         train_loader = train_dataset
         test_loader = test_dataset
     else:
+        train_generator = torch.Generator()
+        train_generator.manual_seed(args.manualSeed)
         train_loader = torch.utils.data.DataLoader(
             dataset=train_dataset,
             batch_size=args.batch_size, shuffle=True,
-            # num_workers=args.workers
+            generator=train_generator,
+            num_workers=args.workers,
+            pin_memory=torch.cuda.is_available(),
+            persistent_workers=args.workers > 0,
         )
         test_loader = torch.utils.data.DataLoader(
             dataset=test_dataset,
             batch_size=args.batch_size,
-            # num_workers=args.workers
+            num_workers=args.workers,
+            pin_memory=torch.cuda.is_available(),
+            persistent_workers=args.workers > 0,
         )
     # check size_bottom_out and num_classes
     if args.use_top_model is False:
         if dataset_setup.size_bottom_out != dataset_setup.num_classes:
             raise Exception('If no top model is used,'
                             ' output tensor of the bottom model must equal to number of classes.')
-    return train_loader, test_loader
+    return train_loader, test_loader, soft_labels
 
 
 def main():
@@ -410,6 +470,8 @@ def main():
     setting_str += "_"
     setting_str += "lr="
     setting_str += str(args.lr)
+    if args.malicious_lr is not None:
+        setting_str += f"_mal-lr={args.malicious_lr}"
     if args.use_mal_optim:
         setting_str += "_"
         setting_str += "mal"
@@ -436,6 +498,10 @@ def main():
         setting_str += "_"
         setting_str += "multistep_grad_bins="
         setting_str += str(args.multistep_grad_bins)
+    if args.use_kdk:
+        setting_str += f"_kdk-eps={args.kdk_epsilon}_anon-k={args.kdk_top_k}"
+    if args.paper_resnet18:
+        setting_str += "_resnet18-pretrained"
     if args.test_upper_bound:
         setting_str += "_upperbound"
     setting_str += "_"
@@ -448,7 +514,9 @@ def main():
 
     model = VflFramework()
     model = model.cuda()
-    cudnn.benchmark = True
+    # Keep cuDNN deterministic when the run is seeded.
+    cudnn.benchmark = False
+    cudnn.deterministic = True
 
     stone1 = args.stone1  # 50 int(args.epochs * 0.5)
     stone2 = args.stone2  # 85 int(args.epochs * 0.8)
@@ -459,7 +527,7 @@ def main():
     lr_scheduler_b_b = torch.optim.lr_scheduler.MultiStepLR(model.optimizer_benign_bottom_model_b,
                                                             milestones=[stone1, stone2], gamma=args.step_gamma)
 
-    train_loader, val_loader = set_loaders()
+    train_loader, val_loader, kdk_soft_labels = set_loaders()
 
     dir_save_model = args.save_dir + f"/saved_models/{args.dataset}_saved_models"
     if not os.path.exists(dir_save_model):
@@ -486,7 +554,13 @@ def main():
         if epoch == args.epochs - 1 and args.if_cluster_outputsA:
             model.collect_outputs_a = True
             model.if_collect_training_dataset_labels = True
-        for batch_idx, (data, target) in enumerate(train_loader):
+        for batch_idx, batch in enumerate(train_loader):
+            if args.use_kdk:
+                data, target, sample_indices = batch
+                target_for_loss = kdk_soft_labels[sample_indices].float().cuda(non_blocking=True)
+            else:
+                data, target = batch
+                target_for_loss = target
             if args.dataset == 'Yahoo':
                 for i in range(len(data)):
                     data[i] = data[i].long().cuda()
@@ -494,7 +568,9 @@ def main():
             else:
                 data = data.float().cuda()
                 target = target.long().cuda()
-            loss_framework = model.simulate_train_round_per_batch(data, target)
+            if not args.use_kdk:
+                target_for_loss = target
+            loss_framework = model.simulate_train_round_per_batch(data, target, target_for_loss)
             if batch_idx % 25 == 0:
                 if args.dataset == 'Criteo':
                     num_samples = len(train_loader) * BATCH_SIZE
@@ -545,11 +621,11 @@ def main():
                pickle_module=dill)
 
     if args.if_cluster_outputsA:
-        outputsA_list = model.outputs_a.detach().clone().cpu().numpy().tolist()
+        outputsA_list = model.outputs_a.detach().clone().cpu().numpy()
         labels_list = model.labels_training_dataset.detach().clone().cpu().numpy().tolist()
         # plot TSNE cluster result
         outputsA_pca_tsne = TSNE()
-        outputsA_pca_tsne.fit_transform(outputsA_list)
+        outputsA_pca_tsne.fit_transform(np.asarray(outputsA_list))
         df_outputsA_pca_tsne = pd.DataFrame(outputsA_pca_tsne.embedding_, index=labels_list)
         # plot the TSNE result
         colors = ['k', 'r', 'y', 'g', 'c', 'b', 'm', 'grey', 'orange', 'pink']
@@ -605,6 +681,14 @@ if __name__ == '__main__':
     # evaluation & visualization paras
     parser.add_argument('--k', help='top k accuracy',
                         type=int, default=5)
+    parser.add_argument('--use-kdk', help='use KDk soft-label defense',
+                        type=ast.literal_eval, default=False)
+    parser.add_argument('--kdk-epsilon', help='KDk soft-label smoothing parameter',
+                        type=float, default=0.45)
+    parser.add_argument('--kdk-top-k', help='KDk anonymized label-set cardinality; separate from --k',
+                        type=int, default=3)
+    parser.add_argument('--paper-resnet18', help='use the KDk paper pretrained ResNet-18 bottom architecture',
+                        type=ast.literal_eval, default=False)
     parser.add_argument('--if-cluster-outputsA', help='if_cluster_outputsA',
                         type=ast.literal_eval, default=True)
     # attack paras
@@ -618,6 +702,8 @@ if __name__ == '__main__':
     parser.add_argument('--use-mal-optim-top',
                         help='whether the server(top model) uses the malicious optimizer',
                         type=ast.literal_eval, default=False)
+    parser.add_argument('--malicious-lr', help='learning rate for the malicious bottom model only',
+                        type=float, default=None)
     # saving path paras
     parser.add_argument('--save-dir', dest='save_dir',
                         help='The directory used to save the trained models and csv files',
@@ -661,7 +747,14 @@ if __name__ == '__main__':
                         help='stone1 for step scheduler')
     parser.add_argument('--stone2', default=85, type=int, metavar='s2',
                         help='stone2 for step scheduler')
+    parser.add_argument('--manualSeed', default=42, type=int,
+                        help='random seed for reproducible runs (default: 42)')
     args = parser.parse_args()
+    random.seed(args.manualSeed)
+    np.random.seed(args.manualSeed)
+    torch.manual_seed(args.manualSeed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(args.manualSeed)
     if args.use_mal_optim_all:
         args.use_mal_optim = True
     main()

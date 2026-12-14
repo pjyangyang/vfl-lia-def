@@ -106,7 +106,13 @@ use_cuda = torch.cuda.is_available()
 # Random seed
 if args.manualSeed is None:
     args.manualSeed = random.randint(1, 10000)
+random.seed(args.manualSeed)
 np.random.seed(args.manualSeed)
+torch.manual_seed(args.manualSeed)
+if torch.cuda.is_available():
+    torch.cuda.manual_seed_all(args.manualSeed)
+cudnn.deterministic = True
+cudnn.benchmark = False
 
 best_acc = 0  # best test accuracy
 
@@ -187,7 +193,8 @@ def main():
     model = create_model(ema=False, size_bottom_out=size_bottom_out, num_classes=num_classes)
     ema_model = create_model(ema=True, size_bottom_out=size_bottom_out, num_classes=num_classes)
 
-    cudnn.benchmark = True
+    cudnn.deterministic = True
+    cudnn.benchmark = False
     # print('    Total params: %.2fM' % (sum(p.numel() for p in model.parameters()) / 1000000.0))
 
     train_criterion = SemiLoss()
@@ -278,16 +285,16 @@ def train(labeled_trainloader, unlabeled_trainloader, model, optimizer, ema_opti
             inputs_u, _ = unlabeled_trainloader[batch_idx % len(unlabeled_trainloader)]
         else:
             try:
-                inputs_x, targets_x = labeled_train_iter.next()
+                inputs_x, targets_x = next(labeled_train_iter)
                 # inputs_x, targets_x = labeled_trainloader.dataset[batch_idx]
             except StopIteration:
                 labeled_train_iter = iter(labeled_trainloader)
-                inputs_x, targets_x = labeled_train_iter.next()
+                inputs_x, targets_x = next(labeled_train_iter)
             try:
-                inputs_u, _ = unlabeled_train_iter.next()
+                inputs_u, _ = next(unlabeled_train_iter)
             except StopIteration:
                 unlabeled_train_iter = iter(unlabeled_trainloader)
-                inputs_u, _ = unlabeled_train_iter.next()
+                inputs_u, _ = next(unlabeled_train_iter)
 
         # measure data loading time
         data_time.update(time.time() - end)

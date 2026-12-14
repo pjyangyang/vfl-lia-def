@@ -79,20 +79,47 @@ class MaliciousSGD(Optimizer):
                     else:
                         p.grad.data = buf
 
+                # Keep the unscaled update direction for the next batch. If we
+                # store the maliciously scaled gradient here, the scaling ratio
+                # compares against an already amplified value and can compound.
+                current_parameter_grad = p.grad.detach().clone()
+                # p.grad may alias the SGD momentum buffer after the momentum
+                # update above. Apply the malicious multiplier to a separate
+                # update tensor so that it does not corrupt that buffer.
+                update_grad = current_parameter_grad.clone()
                 if not near_minimum:
                     if len(self.last_parameters_grads[id_group]) <= id_parameter:
-                        self.last_parameters_grads[id_group].append(p.grad.clone().detach())
+                        self.last_parameters_grads[id_group].append(current_parameter_grad)
                     else:
                         last_parameter_grad = self.last_parameters_grads[id_group][id_parameter]
-                        current_parameter_grad = p.grad.clone().detach()
-                        ratio_grad_scale_up = 1.0 + self.gamma_lr_scale_up * (current_parameter_grad / (last_parameter_grad + 1e-7))
+                        eps = 1e-7
+                        safe_last_parameter_grad = torch.where(
+                            last_parameter_grad.abs() < eps,
+                            torch.where(last_parameter_grad < 0,
+                                        -torch.full_like(last_parameter_grad, eps),
+                                        torch.full_like(last_parameter_grad, eps)),
+                            last_parameter_grad,
+                        )
+                        ratio_grad_scale_up = 1.0 + self.gamma_lr_scale_up * (
+                            current_parameter_grad / safe_last_parameter_grad
+                        )
+                        ratio_grad_scale_up = torch.nan_to_num(
+                            ratio_grad_scale_up,
+                            nan=self.min_ratio,
+                            posinf=self.max_ratio,
+                            neginf=self.min_ratio,
+                        )
                         ratio_grad_scale_up = torch.clamp(ratio_grad_scale_up, self.min_ratio, self.max_ratio)
-                        p.grad.mul_(ratio_grad_scale_up)
+                        update_grad.mul_(ratio_grad_scale_up)
+                        self.last_parameters_grads[id_group][id_parameter] = current_parameter_grad
                 end = time()
-                current_parameter_grad = p.grad.clone().detach()
-                self.last_parameters_grads[id_group][id_parameter] = current_parameter_grad
+                if near_minimum:
+                    if len(self.last_parameters_grads[id_group]) <= id_parameter:
+                        self.last_parameters_grads[id_group].append(current_parameter_grad)
+                    else:
+                        self.last_parameters_grads[id_group][id_parameter] = current_parameter_grad
 
-                p.data.add_(-group['lr'], p.grad.data)
+                p.data.add_(-group['lr'], update_grad)
 
                 id_parameter += 1
             id_group += 1
