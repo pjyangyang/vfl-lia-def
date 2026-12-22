@@ -4,6 +4,7 @@ MixMatch Pytorch
 from __future__ import print_function
 import argparse
 import ast
+import inspect
 import os
 import shutil
 import sys
@@ -209,7 +210,13 @@ def main():
         assert os.path.isfile(args.resume), 'Error: no checkpoint directory found!'
         if args.out:
             args.out = os.path.dirname(args.resume)
-        checkpoint = torch.load(args.resume, pickle_module=dill)
+        # This checkpoint contains a serialized framework object, not only a
+        # state_dict. PyTorch 2.6+ defaults to weights_only=True, so opt into
+        # full-object loading for this locally generated checkpoint.
+        load_kwargs = {'pickle_module': dill}
+        if 'weights_only' in inspect.signature(torch.load).parameters:
+            load_kwargs['weights_only'] = False
+        checkpoint = torch.load(args.resume, **load_kwargs)
 
         if args.dataset_name == "BC_IDC" or args.dataset_name == "covid":
             model.bottom_model = copy.deepcopy(checkpoint.bottom_models[0])

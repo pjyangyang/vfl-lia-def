@@ -2,7 +2,7 @@
 
 本仓库用于研究纵向联邦学习（Vertical Federated Learning, VFL）中的标签推断风险与防御方法。项目以 FuChong-cyber 的 [Label Inference Attacks](https://github.com/FuChong-cyber/label-inference-attacks) 为基础，保留其攻击实验框架，并逐步加入防御复现、对比实验和自研防御方法。
 
-> 当前处于实验阶段。已有数值来自单次运行（seed=42），部分实验尚未完成；不同模型结构的结果不能直接用于严格比较。自研防御方法仍在设计阶段，暂未纳入结果表。
+> 当前处于实验阶段。已有数值来自单次运行（seed=42），部分实验尚未完成；不同模型结构的结果不能直接用于严格比较。L 模块已接入代码，尚未完成训练和攻击评估，因此暂时没有结果。
 
 ## 研究目标
 
@@ -22,48 +22,45 @@
 当前防御实现：
 
 - **KDk**：使用 teacher 生成软标签，并对高置信度候选标签进行 k 匿名处理。图像数据配置采用 ResNet-50 teacher；VFL 主模型使用 ResNet-18 底模。运行参数和命令见 [`mycmd.txt`](mycmd.txt)。
-- **自研方法**：研究与实现中，尚无可报告的实验结果。
+- **L 模块（自研）**：由 teacher 输出的 Top-1 与 Top-2 概率差定义 margin，并按 margin 自适应选择候选类别数和软化强度。当前配置为 `k_min=2`、`k_max=6`、`epsilon_min=0.1`、`epsilon_max=0.45`；真值类别包含在候选集合中，剩余概率按 teacher 在其他候选类别上的归一化概率分配。teacher 使用 KDk 代码中的 ResNet-50 和 20 epoch 训练配置。L 模块尚无实验结果，命令见 [`mycmd.txt`](mycmd.txt)。
 
 ## 当前阶段实验结果
 
-数据集为 CIFAR-10 和 CINIC-10，随机种子为 42。主任务准确率取自测试集日志；攻击准确率按各攻击脚本实际统计的数据集记录。
+以下暂按 ResNet-20、seed=42 的日志整理，避免把 ResNet-18 的旧 KDk 结果与 ResNet-20 混比。ACC 为 VFL 主任务测试集准确率；PMC/AMC 的 ASR 列记录模型补全攻击在测试集上的 Top-k 标签推断准确率；DLI 按 NoTopModel 日志记录。
 
-### VFL 主任务测试准确率
+| 数据集 | 攻击 | 指标 | 无防御 | KDk | L(k=2–6, ε=0.1–0.45) |
+|---|---|---:|---:|---:|---:|
+| CIFAR-10 | PMC | Top-1 ACC | 81.49% | 69.36% | 70.11% |
+| CIFAR-10 | PMC | Top-4 ACC | 97.00% | 94.80% | 95.35% |
+| CIFAR-10 | PMC | Top-1 ASR | 63.06% | 37.08% | 35.12% |
+| CIFAR-10 | PMC | Top-4 ASR | 90.37% | 76.92% | 75.02% |
+| CIFAR-10 | AMC | Top-1 ACC | 75.03% | 63.34% | 67.23% |
+| CIFAR-10 | AMC | Top-4 ACC | 95.11% | 93.14% | 94.56% |
+| CIFAR-10 | AMC | Top-1 ASR | 10.00%* | 10.00%* | 10.00%* |
+| CIFAR-10 | AMC | Top-4 ASR | 40.00%* | 40.00%* | 40.00%* |
+| CIFAR-10 | DLI | ASR | 100.00% | 36.26% | 40.43% |
+| CINIC-10L | PMC | Top-1 ACC | 64.31% | 60.35% | 待补 |
+| CINIC-10L | PMC | Top-4 ACC | 92.57% | 92.52% | 待补 |
+| CINIC-10L | PMC | Top-1 ASR | 48.07% | 37.15% | 待补 |
+| CINIC-10L | PMC | Top-4 ASR | 84.53% | 77.37% | 待补 |
+| CINIC-10L | AMC | Top-1 ACC | 58.74% | 待补 | 54.10% |
+| CINIC-10L | AMC | Top-4 ACC | 90.10% | 待补 | 91.04% |
+| CINIC-10L | AMC | Top-1 ASR | 10.00%* | 待补 | 10.00%* |
+| CINIC-10L | AMC | Top-4 ASR | 40.00%* | 待补 | 40.00%* |
+| CINIC-10L | DLI | ASR | 100.00% | 38.63% | 44.83% |
 
-| 数据集 | 设置 | 底模 | Top-1 ACC | Top-4 ACC |
-|---|---|---|---:|---:|
-| CIFAR-10 | 无防御 | ResNet-20 | 81.49% | 97.00% |
-| CIFAR-10 | KDk（ε=0.45, k=3） | 预训练 ResNet-18 | 68.51% | 93.86% |
-| CINIC-10 | 无防御 | ResNet-20 | 64.31% | 92.57% |
-| CINIC-10 | KDk（ε=0.45, k=3） | 预训练 ResNet-18 | 53.30% | 90.17% |
+### 结果说明
 
-### DLI 直接攻击准确率
-
-| 数据集 | 设置 | 底模 | 训练集上的 DLI 攻击准确率 |
-|---|---|---|---:|
-| CIFAR-10 | 无防御 | ResNet-20 | 100.00% |
-| CIFAR-10 | KDk（ε=0.45, k=3） | 预训练 ResNet-18 | 34.59% |
-| CINIC-10 | 无防御 | ResNet-20 | 待补 |
-| CINIC-10 | KDk（ε=0.45, k=3） | 预训练 ResNet-18 | 37.09% |
-
-### PMC / AMC 模型补全攻击
-
-| 数据集 | 攻击 | 无防御 Top-1 / Top-4 | KDk Top-1 / Top-4 | 状态 |
-|---|---|---:|---:|---|
-| CIFAR-10 | PMC | 63.06% / 90.37% | 待补 | 无防御初步结果已记录；KDk 攻击评估待运行 |
-| CIFAR-10 | AMC | 待补 | 待补 | AMC 对照和 KDk 攻击评估待完成/核验 |
-| CINIC-10 | PMC | 待补 | 待补 | 攻击评估待运行 |
-| CINIC-10 | AMC | 待补 | 待补 | 攻击评估待运行 |
-
-**比较限制：**原始 LIA 论文的图像底模为 ResNet-18，但该仓库默认实现使用 ResNet-20。当前无防御记录主要来自默认 ResNet-20，KDk 记录来自预训练 ResNet-18，因此上表数值仅作阶段性记录，不能把差值直接归因于 KDk。严格对比需要用相同底模结构、数据划分、训练参数和随机种子重新运行对照组。DLI 攻击准确率由代码按训练样本计数。PMC/AMC 的表格数值是模型补全脚本在测试集输出的 Top-1/Top-4 攻击准确率；本代码没有独立生成另一组 PMC/AMC ASR 指标。
-
-上述结果为单 seed 的初步结果，尚未进行多 seed 重复实验或统计显著性分析。后续补齐实验后会更新表格。
+- PMC 的 ACC 使用正常优化器底模，AMC 的 ACC 使用恶意优化器底模。L 模块 CIFAR-10 PMC 和 AMC、CINIC-10L AMC 及两数据集 DLI 均能从日志读取；CINIC-10L L 模块 PMC 日志尚未找到。
+- `*` 表示攻击模型补全结果恰好为 10 类任务随机猜测水平（Top-1 10%、Top-4 40%），对应日志中的训练损失也基本停留在随机水平，暂不应据此声称防御效果。
+- 表中 KDk 的 CINIC-10L AMC ResNet-20 结果缺失；仓库里有 ResNet-18 KDk AMC 结果，但未混入此表。KDk PMC 使用 ε=0.45、k=3；KDk AMC 的既有配置使用 ε=0.50、k=3。L 模块按 margin 自适应，ε 范围为 0.1–0.45。
+- 当前是单次运行（seed=42），尚未做多 seed 重复或显著性分析。模型补全脚本没有单独定义第二套 ASR，表里的 ASR 是其测试集 Top-k 推断准确率。
 
 ## 运行与数据
 
 - CIFAR-10：通过项目数据集代码下载或读取本地数据。
 - CINIC-10：数据集名称在代码参数中为 `CINIC10L`，示例路径为 `.\data\CINIC10`。
-- Windows PowerShell 下的训练及攻击命令见 [`mycmd.txt`](mycmd.txt)。命令包含 seed=42、PMC/AMC/DLI 与 KDk 运行示例。
+- Windows PowerShell 下的训练及攻击命令见 [`mycmd.txt`](mycmd.txt)。命令包含 seed=42、PMC/AMC/DLI、KDk 和 L 模块运行示例。
 - 数据集、模型权重、软标签缓存和实验输出不应提交到 GitHub；仓库 `.gitignore` 已忽略本地 `data/` 和 `results/`。
 
 ## 环境与复现说明

@@ -24,7 +24,7 @@ from my_utils import utils
 from models import model_sets
 import my_optimizers
 import possible_defenses
-from KDk.kdk import Kdk
+from KDk.kdk import Kdk, LModule
 
 plt.switch_backend('agg')
 
@@ -419,21 +419,38 @@ def set_loaders():
     train_dataset = dataset_setup.get_transformed_dataset(args.path_dataset, None, True)
     test_dataset = dataset_setup.get_transformed_dataset(args.path_dataset, None, False)
     soft_labels = None
-    if args.use_kdk:
+    if args.use_kdk or args.use_l_module:
+        if args.use_kdk and args.use_l_module:
+            raise ValueError('Choose either KDk or the L module for one run.')
         if args.dataset not in ['CIFAR10', 'CINIC10L']:
-            raise ValueError('KDk integration currently supports CIFAR10 and CINIC10L only.')
-        kdk = Kdk(
+            raise ValueError('KDk/L-module integration currently supports CIFAR10 and CINIC10L only.')
+        generator_args = dict(
             dataset=args.dataset,
             half=args.half,
             num_classes=dataset_setup.num_classes,
-            epsilon=args.kdk_epsilon,
-            top_k=args.kdk_top_k,
             batch_size=args.batch_size,
             workers=args.workers,
             seed=args.manualSeed,
             cache_dir=os.path.join(args.save_dir, 'kdk_cache'),
         )
-        soft_labels = kdk.prepare(train_dataset, torch.device('cuda' if torch.cuda.is_available() else 'cpu'))
+        if args.use_l_module:
+            label_generator = LModule(
+                **generator_args,
+                k_min=args.l_k_min,
+                k_max=args.l_k_max,
+                epsilon_min=args.l_epsilon_min,
+                epsilon_max=args.l_epsilon_max,
+            )
+        else:
+            label_generator = Kdk(
+                **generator_args,
+                epsilon=args.kdk_epsilon,
+                top_k=args.kdk_top_k,
+            )
+        soft_labels = label_generator.prepare(
+            train_dataset,
+            torch.device('cuda' if torch.cuda.is_available() else 'cpu'),
+        )
         train_dataset = IndexedDataset(train_dataset)
     if args.dataset == 'Criteo':
         train_loader = train_dataset
@@ -500,6 +517,9 @@ def main():
         setting_str += str(args.multistep_grad_bins)
     if args.use_kdk:
         setting_str += f"_kdk-eps={args.kdk_epsilon}_anon-k={args.kdk_top_k}"
+    if args.use_l_module:
+        setting_str += (f"_L-k={args.l_k_min}-{args.l_k_max}"
+                        f"_eps={args.l_epsilon_min}-{args.l_epsilon_max}")
     if args.paper_resnet18:
         setting_str += "_resnet18-pretrained"
     if args.test_upper_bound:
@@ -527,7 +547,7 @@ def main():
     lr_scheduler_b_b = torch.optim.lr_scheduler.MultiStepLR(model.optimizer_benign_bottom_model_b,
                                                             milestones=[stone1, stone2], gamma=args.step_gamma)
 
-    train_loader, val_loader, kdk_soft_labels = set_loaders()
+    train_loader, val_loader, defense_soft_labels = set_loaders()
 
     dir_save_model = args.save_dir + f"/saved_models/{args.dataset}_saved_models"
     if not os.path.exists(dir_save_model):
@@ -555,9 +575,9 @@ def main():
             model.collect_outputs_a = True
             model.if_collect_training_dataset_labels = True
         for batch_idx, batch in enumerate(train_loader):
-            if args.use_kdk:
+            if args.use_kdk or args.use_l_module:
                 data, target, sample_indices = batch
-                target_for_loss = kdk_soft_labels[sample_indices].float().cuda(non_blocking=True)
+                target_for_loss = defense_soft_labels[sample_indices].float().cuda(non_blocking=True)
             else:
                 data, target = batch
                 target_for_loss = target
@@ -568,7 +588,7 @@ def main():
             else:
                 data = data.float().cuda()
                 target = target.long().cuda()
-            if not args.use_kdk:
+            if not (args.use_kdk or args.use_l_module):
                 target_for_loss = target
             loss_framework = model.simulate_train_round_per_batch(data, target, target_for_loss)
             if batch_idx % 25 == 0:
@@ -687,6 +707,12 @@ if __name__ == '__main__':
                         type=float, default=0.45)
     parser.add_argument('--kdk-top-k', help='KDk anonymized label-set cardinality; separate from --k',
                         type=int, default=3)
+    parser.add_argument('--use-l-module', help='use the margin-adaptive L-module label defense',
+                        type=ast.literal_eval, default=False)
+    parser.add_argument('--l-k-min', type=int, default=2)
+    parser.add_argument('--l-k-max', type=int, default=6)
+    parser.add_argument('--l-epsilon-min', type=float, default=0.1)
+    parser.add_argument('--l-epsilon-max', type=float, default=0.45)
     parser.add_argument('--paper-resnet18', help='use the KDk paper pretrained ResNet-18 bottom architecture',
                         type=ast.literal_eval, default=False)
     parser.add_argument('--if-cluster-outputsA', help='if_cluster_outputsA',
