@@ -3,7 +3,6 @@ import ast
 import os
 import random
 import time
-import dill
 from time import time
 import sys
 sys.path.insert(0, "./")
@@ -24,7 +23,9 @@ from my_utils import utils
 from models import model_sets
 import my_optimizers
 import possible_defenses
-from KDk.kdk import Kdk, LModule
+from KDk.kdk import Kdk
+from KDk.l_v1 import LV1
+from KDk.l_v2 import LV2
 
 plt.switch_backend('agg')
 
@@ -419,11 +420,12 @@ def set_loaders():
     train_dataset = dataset_setup.get_transformed_dataset(args.path_dataset, None, True)
     test_dataset = dataset_setup.get_transformed_dataset(args.path_dataset, None, False)
     soft_labels = None
-    if args.use_kdk or args.use_l_module:
-        if args.use_kdk and args.use_l_module:
-            raise ValueError('Choose either KDk or the L module for one run.')
+    defense_count = sum((args.use_kdk, args.use_l_v1, args.use_l_v2))
+    if defense_count:
+        if defense_count > 1:
+            raise ValueError('Choose only one label-side defense per run.')
         if args.dataset not in ['CIFAR10', 'CINIC10L']:
-            raise ValueError('KDk/L-module integration currently supports CIFAR10 and CINIC10L only.')
+            raise ValueError('KDk/L-v1/L-v2 integration supports CIFAR10 and CINIC10L only.')
         generator_args = dict(
             dataset=args.dataset,
             half=args.half,
@@ -431,15 +433,23 @@ def set_loaders():
             batch_size=args.batch_size,
             workers=args.workers,
             seed=args.manualSeed,
-            cache_dir=os.path.join(args.save_dir, 'kdk_cache'),
+            cache_dir=os.path.join(args.save_dir, 'teacher_cache'),
         )
-        if args.use_l_module:
-            label_generator = LModule(
+        if args.use_l_v2:
+            label_generator = LV2(
                 **generator_args,
-                k_min=args.l_k_min,
-                k_max=args.l_k_max,
-                epsilon_min=args.l_epsilon_min,
-                epsilon_max=args.l_epsilon_max,
+                k_min=args.l_v2_k_min,
+                k_max=args.l_v2_k_max,
+                epsilon_min=args.l_v2_epsilon_min,
+                epsilon_max=args.l_v2_epsilon_max,
+            )
+        elif args.use_l_v1:
+            label_generator = LV1(
+                **generator_args,
+                k_min=args.l_v1_k_min,
+                k_max=args.l_v1_k_max,
+                epsilon_min=args.l_v1_epsilon_min,
+                epsilon_max=args.l_v1_epsilon_max,
             )
         else:
             label_generator = Kdk(
@@ -517,9 +527,12 @@ def main():
         setting_str += str(args.multistep_grad_bins)
     if args.use_kdk:
         setting_str += f"_kdk-eps={args.kdk_epsilon}_anon-k={args.kdk_top_k}"
-    if args.use_l_module:
-        setting_str += (f"_L-k={args.l_k_min}-{args.l_k_max}"
-                        f"_eps={args.l_epsilon_min}-{args.l_epsilon_max}")
+    if args.use_l_v1:
+        setting_str += (f"_L-v1-k={args.l_v1_k_min}-{args.l_v1_k_max}"
+                        f"_eps={args.l_v1_epsilon_min}-{args.l_v1_epsilon_max}")
+    if args.use_l_v2:
+        setting_str += (f"_L-v2-k={args.l_v2_k_min}-{args.l_v2_k_max}"
+                        f"_eps={args.l_v2_epsilon_min}-{args.l_v2_epsilon_max}")
     if args.paper_resnet18:
         setting_str += "_resnet18-pretrained"
     if args.test_upper_bound:
@@ -575,7 +588,7 @@ def main():
             model.collect_outputs_a = True
             model.if_collect_training_dataset_labels = True
         for batch_idx, batch in enumerate(train_loader):
-            if args.use_kdk or args.use_l_module:
+            if args.use_kdk or args.use_l_v1 or args.use_l_v2:
                 data, target, sample_indices = batch
                 target_for_loss = defense_soft_labels[sample_indices].float().cuda(non_blocking=True)
             else:
@@ -588,7 +601,7 @@ def main():
             else:
                 data = data.float().cuda()
                 target = target.long().cuda()
-            if not (args.use_kdk or args.use_l_module):
+            if not (args.use_kdk or args.use_l_v1 or args.use_l_v2):
                 target_for_loss = target
             loss_framework = model.simulate_train_round_per_batch(data, target, target_for_loss)
             if batch_idx % 25 == 0:
@@ -636,9 +649,21 @@ def main():
         print('Evaluation on the testing dataset:')
         test_per_epoch(test_loader=val_loader, framework=model, k=args.k, loss_func_top_model=model.loss_func_top_model)
 
-    # save model
-    torch.save(model, os.path.join(dir_save_model, f"{args.dataset}_saved_framework{setting_str}.pth"),
-               pickle_module=dill)
+    # Save tensor weights and the small amount of architecture metadata needed
+    # by model_completion.py. Serializing the live VFL object with dill is not
+    # reliable on newer PyTorch releases (for example, ConfigModuleInstance and
+    # the ResNet shortcut lambda are not picklable).
+    checkpoint = {
+        'checkpoint_format': 'vfl-state-dict-v1',
+        'dataset': args.dataset,
+        'half': args.half,
+        'paper_resnet18': bool(args.paper_resnet18),
+        'use_top_model': bool(args.use_top_model),
+        'malicious_bottom_model_a_state_dict': model.malicious_bottom_model_a.state_dict(),
+        'benign_bottom_model_b_state_dict': model.benign_bottom_model_b.state_dict(),
+        'top_model_state_dict': model.top_model.state_dict(),
+    }
+    torch.save(checkpoint, os.path.join(dir_save_model, f"{args.dataset}_saved_framework{setting_str}.pth"))
 
     if args.if_cluster_outputsA:
         outputsA_list = model.outputs_a.detach().clone().cpu().numpy()
@@ -707,12 +732,18 @@ if __name__ == '__main__':
                         type=float, default=0.45)
     parser.add_argument('--kdk-top-k', help='KDk anonymized label-set cardinality; separate from --k',
                         type=int, default=3)
-    parser.add_argument('--use-l-module', help='use the margin-adaptive L-module label defense',
+    parser.add_argument('--use-l-v1', help='use L-v1 (RA-KAD-style top-k mixture)',
                         type=ast.literal_eval, default=False)
-    parser.add_argument('--l-k-min', type=int, default=2)
-    parser.add_argument('--l-k-max', type=int, default=6)
-    parser.add_argument('--l-epsilon-min', type=float, default=0.1)
-    parser.add_argument('--l-epsilon-max', type=float, default=0.45)
+    parser.add_argument('--l-v1-k-min', type=int, default=2)
+    parser.add_argument('--l-v1-k-max', type=int, default=6)
+    parser.add_argument('--l-v1-epsilon-min', type=float, default=0.1)
+    parser.add_argument('--l-v1-epsilon-max', type=float, default=0.45)
+    parser.add_argument('--use-l-v2', help='use L-v2 (true-label-preserving adaptive smoothing)',
+                        type=ast.literal_eval, default=False)
+    parser.add_argument('--l-v2-k-min', type=int, default=2)
+    parser.add_argument('--l-v2-k-max', type=int, default=6)
+    parser.add_argument('--l-v2-epsilon-min', type=float, default=0.1)
+    parser.add_argument('--l-v2-epsilon-max', type=float, default=0.45)
     parser.add_argument('--paper-resnet18', help='use the KDk paper pretrained ResNet-18 bottom architecture',
                         type=ast.literal_eval, default=False)
     parser.add_argument('--if-cluster-outputsA', help='if_cluster_outputsA',

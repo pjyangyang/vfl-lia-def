@@ -4,6 +4,7 @@ VFL 标签攻击与防御实验命令
 统一设置：Windows PowerShell；随机种子 42；ResNet-20 VFL 底模；CIFAR10 使用 .\data\CIFAR10，CINIC10L 使用 .\data\CINIC10。
 PMC/AMC 底模训练 100 epoch；DLI 训练 1 epoch；PMC/AMC 模型补全 25 epoch。
 每条底模训练完成后再运行对应模型补全。当前 AMC 恶意方学习率为全局 lr=0.1（未设置 --malicious-lr）。
+KDk、L-v1、L-v2 共用每数据集一份 B-only ResNet-50 Teacher：随机初始化，100 epoch，batch=32，SGD(lr=0.1, momentum=0.9, wd=5e-4)，MultiStepLR([50,85])；seed=42 从训练集固定划出 2,000 张作验证并选最佳 epoch。第一次运行其中一个方法时自动训练 Teacher，后续方法读取同一 checkpoint。Teacher 缓存在 .\results\teacher_cache\，不会再使用旧的 ImageNet 预训练/Adam 20 epoch Teacher。
 运行前进入项目根目录并激活新环境：
 conda activate vfl-lia-def
 cd D:\code\codex\lia\label-inference-attacks
@@ -20,18 +21,18 @@ python -c "import torch; print(torch.__version__); print(torch.version.cuda); pr
 ----------
 
 CIFAR10 PMC 底模：
-python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 0 --if-cluster-outputsA False --save-dir .\results
 CIFAR10 AMC 底模：
-python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 0 --if-cluster-outputsA False --save-dir .\results
 CIFAR10 DLI：
-python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 4 --use-top-model False --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 0 --use-top-model False --if-cluster-outputsA False --save-dir .\results
 
 CINIC10L PMC 底模：
-python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 0 --if-cluster-outputsA False --save-dir .\results
 CINIC10L AMC 底模：
-python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 0 --if-cluster-outputsA False --save-dir .\results
 CINIC10L DLI：
-python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 4 --use-top-model False --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 0 --use-top-model False --if-cluster-outputsA False --save-dir .\results
 
 无防御模型补全（先训练对应 PMC/AMC 底模）：
 CIFAR10 PMC：
@@ -49,18 +50,18 @@ python -u .\Code\model_completion.py --dataset-name CINIC10L --dataset-path .\da
 设置：PMC/DLI 使用 epsilon=0.45、匿名候选数 k=3；AMC 使用 epsilon=0.50、匿名候选数 k=3。KDk teacher 为 ResNet-50；VFL 底模使用默认 ResNet-20。
 
 CIFAR10 PMC 底模：
-python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --use-kdk True --kdk-epsilon 0.45 --kdk-top-k 3 --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 0 --use-kdk True --kdk-epsilon 0.45 --kdk-top-k 3 --if-cluster-outputsA False --save-dir .\results
 CIFAR10 AMC 底模：
-python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --use-kdk True --kdk-epsilon 0.50 --kdk-top-k 3 --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 0 --use-kdk True --kdk-epsilon 0.50 --kdk-top-k 3 --if-cluster-outputsA False --save-dir .\results
 CIFAR10 DLI：
-python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 4 --use-top-model False --use-kdk True --kdk-epsilon 0.45 --kdk-top-k 3 --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 0 --use-top-model False --use-kdk True --kdk-epsilon 0.45 --kdk-top-k 3 --if-cluster-outputsA False --save-dir .\results
 
 CINIC10L PMC 底模：
-python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --use-kdk True --kdk-epsilon 0.45 --kdk-top-k 3 --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 0 --use-kdk True --kdk-epsilon 0.45 --kdk-top-k 3 --if-cluster-outputsA False --save-dir .\results
 CINIC10L AMC 底模：
-python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --use-kdk True --kdk-epsilon 0.50 --kdk-top-k 3 --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 0 --use-kdk True --kdk-epsilon 0.50 --kdk-top-k 3 --if-cluster-outputsA False --save-dir .\results
 CINIC10L DLI：
-python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 4 --use-top-model False --use-kdk True --kdk-epsilon 0.45 --kdk-top-k 3 --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 0 --use-top-model False --use-kdk True --kdk-epsilon 0.45 --kdk-top-k 3 --if-cluster-outputsA False --save-dir .\results
 
 KDk 模型补全（先训练对应 PMC/AMC 底模）：
 CIFAR10 PMC：
@@ -72,34 +73,63 @@ python -u .\Code\model_completion.py --dataset-name CINIC10L --dataset-path .\da
 CINIC10L AMC：
 python -u .\Code\model_completion.py --dataset-name CINIC10L --dataset-path .\data\CINIC10 --resume-dir .\results\saved_models\ --resume-name CINIC10L_saved_framework_lr=0.1_mal_kdk-eps=0.5_anon-k=3_half=16.pth --n-labeled 70 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
 
-三、L 模块防御
+三、L-v1 防御
+----------------
+
+这里把 L-v1 与 L-v2 的预算统一为 k=2–6、epsilon=0.1–0.45，用于比较软标签公式；这是对齐对照配置，不是 RA-KAD 文档里的原始默认预算。L-v1 候选集为 Teacher Top-k，不强制包含真实标签；候选内 Teacher 概率归一化后与均匀分布混合。
+
+CIFAR10 PMC 底模：
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 0 --use-l-v1 True --l-v1-k-min 2 --l-v1-k-max 6 --l-v1-epsilon-min 0.1 --l-v1-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
+CIFAR10 AMC 底模：
+python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 0 --use-l-v1 True --l-v1-k-min 2 --l-v1-k-max 6 --l-v1-epsilon-min 0.1 --l-v1-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
+CIFAR10 DLI：
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 0 --use-top-model False --use-l-v1 True --l-v1-k-min 2 --l-v1-k-max 6 --l-v1-epsilon-min 0.1 --l-v1-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
+
+CINIC10L PMC 底模：
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 0 --use-l-v1 True --l-v1-k-min 2 --l-v1-k-max 6 --l-v1-epsilon-min 0.1 --l-v1-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
+CINIC10L AMC 底模：
+python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 0 --use-l-v1 True --l-v1-k-min 2 --l-v1-k-max 6 --l-v1-epsilon-min 0.1 --l-v1-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
+CINIC10L DLI：
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 0 --use-top-model False --use-l-v1 True --l-v1-k-min 2 --l-v1-k-max 6 --l-v1-epsilon-min 0.1 --l-v1-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
+
+L-v1 模型补全：先训练对应 PMC/AMC 底模。
+CIFAR10 PMC：
+python -u .\Code\model_completion.py --dataset-name CIFAR10 --dataset-path .\data\CIFAR10 --resume-dir .\results\saved_models\ --resume-name CIFAR10_saved_framework_lr=0.1_normal_L-v1-k=2-6_eps=0.1-0.45_half=16.pth --n-labeled 40 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
+CIFAR10 AMC：
+python -u .\Code\model_completion.py --dataset-name CIFAR10 --dataset-path .\data\CIFAR10 --resume-dir .\results\saved_models\ --resume-name CIFAR10_saved_framework_lr=0.1_mal_L-v1-k=2-6_eps=0.1-0.45_half=16.pth --n-labeled 40 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
+CINIC10L PMC：
+python -u .\Code\model_completion.py --dataset-name CINIC10L --dataset-path .\data\CINIC10 --resume-dir .\results\saved_models\ --resume-name CINIC10L_saved_framework_lr=0.1_normal_L-v1-k=2-6_eps=0.1-0.45_half=16.pth --n-labeled 70 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
+CINIC10L AMC：
+python -u .\Code\model_completion.py --dataset-name CINIC10L --dataset-path .\data\CINIC10 --resume-dir .\results\saved_models\ --resume-name CINIC10L_saved_framework_lr=0.1_mal_L-v1-k=2-6_eps=0.1-0.45_half=16.pth --n-labeled 70 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
+
+四、L-v2 防御
 ---------------
 
 设置：k_min=2、k_max=6、epsilon_min=0.1、epsilon_max=0.45；epsilon 和候选数随 teacher margin 自适应。teacher 为 ResNet-50；VFL 底模使用默认 ResNet-20。
 
 CIFAR10 PMC 底模：
-python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --use-l-module True --l-k-min 2 --l-k-max 6 --l-epsilon-min 0.1 --l-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 0 --use-l-v2 True --l-v2-k-min 2 --l-v2-k-max 6 --l-v2-epsilon-min 0.1 --l-v2-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
 CIFAR10 AMC 底模：
-python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --use-l-module True --l-k-min 2 --l-k-max 6 --l-epsilon-min 0.1 --l-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 0 --use-l-v2 True --l-v2-k-min 2 --l-v2-k-max 6 --l-v2-epsilon-min 0.1 --l-v2-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
 CIFAR10 DLI：
-python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 4 --use-top-model False --use-l-module True --l-k-min 2 --l-k-max 6 --l-epsilon-min 0.1 --l-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CIFAR10 --path-dataset .\data\CIFAR10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 0 --use-top-model False --use-l-v2 True --l-v2-k-min 2 --l-v2-k-max 6 --l-v2-epsilon-min 0.1 --l-v2-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
 
 CINIC10L PMC 底模：
-python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --use-l-module True --l-k-min 2 --l-k-max 6 --l-epsilon-min 0.1 --l-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 0 --use-l-v2 True --l-v2-k-min 2 --l-v2-k-max 6 --l-v2-epsilon-min 0.1 --l-v2-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
 CINIC10L AMC 底模：
-python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 4 --use-l-module True --l-k-min 2 --l-k-max 6 --l-epsilon-min 0.1 --l-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 100 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --stone1 50 --stone2 85 --manualSeed 42 --workers 0 --use-l-v2 True --l-v2-k-min 2 --l-v2-k-max 6 --l-v2-epsilon-min 0.1 --l-v2-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
 CINIC10L DLI：
-python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 4 --use-top-model False --use-l-module True --l-k-min 2 --l-k-max 6 --l-epsilon-min 0.1 --l-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
+python -u .\Code\vfl_framework.py --use-mal-optim False --use-mal-optim-all False --use-mal-optim-top False -d CINIC10L --path-dataset .\data\CINIC10 --k 4 --epochs 1 --half 16 --batch-size 32 --lr 0.1 --momentum 0.9 --weight-decay 5e-4 --manualSeed 42 --workers 0 --use-top-model False --use-l-v2 True --l-v2-k-min 2 --l-v2-k-max 6 --l-v2-epsilon-min 0.1 --l-v2-epsilon-max 0.45 --if-cluster-outputsA False --save-dir .\results
 
-L 模块模型补全（先训练对应 PMC/AMC 底模）：
+L-v2 模型补全（先训练对应 PMC/AMC 底模）：
 CIFAR10 PMC：
-python -u .\Code\model_completion.py --dataset-name CIFAR10 --dataset-path .\data\CIFAR10 --resume-dir .\results\saved_models\ --resume-name CIFAR10_saved_framework_lr=0.1_normal_L-k=2-6_eps=0.1-0.45_half=16.pth --n-labeled 40 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
+python -u .\Code\model_completion.py --dataset-name CIFAR10 --dataset-path .\data\CIFAR10 --resume-dir .\results\saved_models\ --resume-name CIFAR10_saved_framework_lr=0.1_normal_L-v2-k=2-6_eps=0.1-0.45_half=16.pth --n-labeled 40 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
 CIFAR10 AMC：
-python -u .\Code\model_completion.py --dataset-name CIFAR10 --dataset-path .\data\CIFAR10 --resume-dir .\results\saved_models\ --resume-name CIFAR10_saved_framework_lr=0.1_mal_L-k=2-6_eps=0.1-0.45_half=16.pth --n-labeled 40 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
+python -u .\Code\model_completion.py --dataset-name CIFAR10 --dataset-path .\data\CIFAR10 --resume-dir .\results\saved_models\ --resume-name CIFAR10_saved_framework_lr=0.1_mal_L-v2-k=2-6_eps=0.1-0.45_half=16.pth --n-labeled 40 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
 CINIC10L PMC：
-python -u .\Code\model_completion.py --dataset-name CINIC10L --dataset-path .\data\CINIC10 --resume-dir .\results\saved_models\ --resume-name CINIC10L_saved_framework_lr=0.1_normal_L-k=2-6_eps=0.1-0.45_half=16.pth --n-labeled 70 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
+python -u .\Code\model_completion.py --dataset-name CINIC10L --dataset-path .\data\CINIC10 --resume-dir .\results\saved_models\ --resume-name CINIC10L_saved_framework_lr=0.1_normal_L-v2-k=2-6_eps=0.1-0.45_half=16.pth --n-labeled 70 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
 CINIC10L AMC：
-python -u .\Code\model_completion.py --dataset-name CINIC10L --dataset-path .\data\CINIC10 --resume-dir .\results\saved_models\ --resume-name CINIC10L_saved_framework_lr=0.1_mal_L-k=2-6_eps=0.1-0.45_half=16.pth --n-labeled 70 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
+python -u .\Code\model_completion.py --dataset-name CINIC10L --dataset-path .\data\CINIC10 --resume-dir .\results\saved_models\ --resume-name CINIC10L_saved_framework_lr=0.1_mal_L-v2-k=2-6_eps=0.1-0.45_half=16.pth --n-labeled 70 --party-num 2 --half 16 --k 4 --epochs 25 --manualSeed 42 --print-to-txt 1
 
 说明
 ----
@@ -107,3 +137,4 @@ python -u .\Code\model_completion.py --dataset-name CINIC10L --dataset-path .\da
 AMC 命令使用 MaliciousSGD；梯度缓冲的数值稳定修正用于避免 NaN，保持不变。
 AMC 出现 10%/40% 时表示攻击模型补全停留在 10 类随机猜测水平，应查看训练 loss 和实验配置。
 旧 ResNet-18/学习率 0.05 命令与本文件的 ResNet-20/学习率 0.1 对照分开；这里的命令用于当前 ResNet-20 对比。
+新训练保存的是模型 state_dict 和架构信息，避免把整个 PyTorch 运行环境交给 dill 序列化；model_completion.py 同时保留旧 checkpoint 的读取兼容。

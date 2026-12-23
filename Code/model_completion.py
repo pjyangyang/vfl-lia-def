@@ -19,6 +19,8 @@ import torch.optim as optim
 import torch.utils.data as data
 import torch.nn.functional as F
 import models.bottom_model_plus as models
+from models.model_sets import BottomModel
+from torchvision.models import resnet18
 from my_utils import AverageMeter, accuracy, mkdir_p, precision_recall
 import datasets.get_dataset as get_dataset
 import dill
@@ -210,15 +212,31 @@ def main():
         assert os.path.isfile(args.resume), 'Error: no checkpoint directory found!'
         if args.out:
             args.out = os.path.dirname(args.resume)
-        # This checkpoint contains a serialized framework object, not only a
-        # state_dict. PyTorch 2.6+ defaults to weights_only=True, so opt into
-        # full-object loading for this locally generated checkpoint.
+        # Current checkpoints contain state dictionaries; older checkpoints
+        # may contain a full framework object, so keep full-object loading for
+        # backwards compatibility with trusted local files.
         load_kwargs = {'pickle_module': dill}
         if 'weights_only' in inspect.signature(torch.load).parameters:
             load_kwargs['weights_only'] = False
         checkpoint = torch.load(args.resume, **load_kwargs)
 
-        if args.dataset_name == "BC_IDC" or args.dataset_name == "covid":
+        if isinstance(checkpoint, dict) and checkpoint.get('checkpoint_format') == 'vfl-state-dict-v1':
+            if checkpoint['dataset'] != args.dataset_name:
+                raise ValueError('Checkpoint dataset does not match --dataset-name.')
+            if checkpoint['paper_resnet18']:
+                bottom_model = resnet18(pretrained=False)
+                bottom_model.conv1 = nn.Conv2d(3, 64, kernel_size=3, stride=1,
+                                               padding=1, bias=False)
+                bottom_model.fc = nn.Linear(bottom_model.fc.in_features, num_classes)
+            else:
+                bottom_model = BottomModel(dataset_name=args.dataset_name).get_model(
+                    half=args.half, is_adversary=True
+                )
+            bottom_model.load_state_dict(checkpoint['malicious_bottom_model_a_state_dict'])
+            bottom_model = bottom_model.cuda() if use_cuda else bottom_model
+            model.bottom_model = copy.deepcopy(bottom_model)
+            ema_model.bottom_model = copy.deepcopy(bottom_model)
+        elif args.dataset_name == "BC_IDC" or args.dataset_name == "covid":
             model.bottom_model = copy.deepcopy(checkpoint.bottom_models[0])
             ema_model.bottom_model = copy.deepcopy(checkpoint.bottom_models[0])
         else:
