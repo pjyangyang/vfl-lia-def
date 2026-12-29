@@ -1,0 +1,32 @@
+# Local datasets
+data/
+
+# Saved models, checkpoints, and experiment logs
+**/saved_experiment_results/
+*.pth
+*.pt
+*.ckpt
+*.log
+
+# Python caches and environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# Environment variables and secrets
+.env
+.env.*
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
