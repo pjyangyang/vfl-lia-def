@@ -7,6 +7,7 @@ data/
 *.pt
 *.ckpt
 *.log
+!result/**/*.log
 
 # Python caches and environments
 __pycache__/

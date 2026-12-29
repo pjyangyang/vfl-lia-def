@@ -12,13 +12,14 @@ near_minimum = False
 class MaliciousSGD(Optimizer):
 
     def __init__(self, params, lr=1e-2, momentum=0, dampening=0,
-                 weight_decay=0, nesterov=False, gamma_lr_scale_up=1.0, min_grad_to_process=1e-4):
+                 weight_decay=0, nesterov=False, gamma_lr_scale_up=1.0, min_grad_to_process=1e-4,
+                 min_ratio=1.0, max_ratio=5.0):
 
         self.last_parameters_grads = []
         self.gamma_lr_scale_up = gamma_lr_scale_up
         self.min_grad_to_process = min_grad_to_process
-        self.min_ratio = 1.0
-        self.max_ratio = 5.0
+        self.min_ratio = min_ratio
+        self.max_ratio = max_ratio
 
         self.certain_grad_ratios = torch.tensor([])
 
@@ -40,70 +41,80 @@ class MaliciousSGD(Optimizer):
         for group in self.param_groups:
             group.setdefault('nesterov', False)
 
+    @torch.no_grad()
     def step(self, closure=None):
 
         loss = None
         if closure is not None:
-            loss = closure()
+            with torch.enable_grad():
+                loss = closure()
 
-        id_group = 0
         if len(self.last_parameters_grads) < len(self.param_groups):
-            for i in range(len(self.param_groups)):
-                self.last_parameters_grads.append([])
+            for _ in range(len(self.param_groups) - len(self.last_parameters_grads)):
+                self.last_parameters_grads.append(None)
 
-        for group in self.param_groups:
+        for id_group, group in enumerate(self.param_groups):
 
             weight_decay = group['weight_decay']
             momentum = group['momentum']
             dampening = group['dampening']
             nesterov = group['nesterov']
+            lr = group['lr']
 
-            start = time()
-            id_parameter = 0
-
+            params = []
+            grads = []
             for p in group['params']:
-                if p.grad is None:
-                    continue
+                if p.grad is not None:
+                    params.append(p)
+                    grads.append(p.grad)
+            if not params:
+                continue
 
-                if weight_decay != 0:
-                    p.grad.data.add_(p.data, alpha=weight_decay)
-                if momentum != 0:
+            if weight_decay != 0:
+                torch._foreach_add_(grads, params, alpha=weight_decay)
+
+            if momentum != 0:
+                bufs = []
+                upd_bufs = []
+                upd_grads = []
+                for p, g in zip(params, grads):
                     param_state = self.state[p]
                     if 'momentum_buffer' not in param_state:
-                        buf = param_state['momentum_buffer'] = torch.clone(p.grad.data).detach()
+                        buf = param_state['momentum_buffer'] = g.clone()
                     else:
                         buf = param_state['momentum_buffer']
-                        buf.mul_(momentum).add_(p.grad.data, alpha=1 - dampening)
-                    if nesterov:
-                        p.grad.data = p.grad.data.add(buf, alpha=momentum)
-                    else:
-                        p.grad.data = buf.clone()
+                        upd_bufs.append(buf)
+                        upd_grads.append(g)
+                    bufs.append(buf)
+                if upd_bufs:
+                    torch._foreach_mul_(upd_bufs, momentum)
+                    torch._foreach_add_(upd_bufs, upd_grads, alpha=1 - dampening)
 
-                if not near_minimum:
-                    if len(self.last_parameters_grads[id_group]) <= id_parameter:
-                        self.last_parameters_grads[id_group].append(p.grad.clone().detach())
-                    else:
-                        last_parameter_grad = self.last_parameters_grads[id_group][id_parameter]
-                        current_parameter_grad = p.grad.clone().detach()
-                        denom = torch.where(
-                            last_parameter_grad >= 0,
-                            last_parameter_grad + 1e-7,
-                            last_parameter_grad - 1e-7,
-                        )
-                        ratio_grad_scale_up = 1.0 + self.gamma_lr_scale_up * (current_parameter_grad / denom)
-                        ratio_grad_scale_up = torch.nan_to_num(
-                            ratio_grad_scale_up, nan=1.0, posinf=self.max_ratio, neginf=self.min_ratio
-                        )
-                        ratio_grad_scale_up = torch.clamp(ratio_grad_scale_up, self.min_ratio, self.max_ratio)
-                        p.grad.mul_(ratio_grad_scale_up)
-                end = time()
-                current_parameter_grad = p.grad.clone().detach()
-                self.last_parameters_grads[id_group][id_parameter] = current_parameter_grad
+                if nesterov:
+                    d_ps = torch._foreach_add(grads, bufs, alpha=momentum)
+                else:
+                    d_ps = bufs
+            else:
+                d_ps = grads
 
-                p.data.add_(p.grad.data, alpha=-group['lr'])
+            # Flatten across all parameter tensors in this group for single-pass vectorized scaling
+            # (100% mathematically equivalent to per-parameter scaling, without mutating momentum_buffer)
+            sizes = [t.numel() for t in d_ps]
+            shapes = [t.shape for t in d_ps]
+            flat_cur = torch.cat([t.reshape(-1) for t in d_ps])
 
-                id_parameter += 1
-            id_group += 1
+            if not near_minimum:
+                last_flat = self.last_parameters_grads[id_group]
+                if last_flat is not None and last_flat.shape == flat_cur.shape:
+                    denom = torch.where(last_flat >= 0, last_flat + 1e-7, last_flat - 1e-7)
+                    ratio = 1.0 + self.gamma_lr_scale_up * (flat_cur / denom)
+                    ratio = torch.nan_to_num(ratio, nan=1.0, posinf=self.max_ratio, neginf=self.min_ratio)
+                    ratio = torch.clamp(ratio, self.min_ratio, self.max_ratio)
+                    flat_cur.mul_(ratio)
+
+            self.last_parameters_grads[id_group] = flat_cur
+            scaled_views = [t.view(s) for t, s in zip(flat_cur.split(sizes), shapes)]
+            torch._foreach_add_(params, scaled_views, alpha=-lr)
 
         return loss
 

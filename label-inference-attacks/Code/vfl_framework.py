@@ -117,7 +117,9 @@ class VflFramework(nn.Module):
                 self.optimizer_malicious_bottom_model_a = my_optimizers.MaliciousSGD(
                     self.malicious_bottom_model_a.parameters(),
                     lr=args.lr, momentum=args.momentum,
-                    weight_decay=args.weight_decay)
+                    weight_decay=args.weight_decay,
+                    gamma_lr_scale_up=args.mal_gamma,
+                    max_ratio=args.mal_max_ratio)
             else:
                 self.optimizer_malicious_bottom_model_a = optim.SGD(
                     self.malicious_bottom_model_a.parameters(),
@@ -724,6 +726,10 @@ if __name__ == '__main__':
     parser.add_argument('--use-mal-optim-top',
                         help='whether the server(top model) uses the malicious optimizer',
                         type=ast.literal_eval, default=False)
+    parser.add_argument('--mal-gamma', type=float, default=1.0,
+                        help='gamma_lr_scale_up for MaliciousSGD')
+    parser.add_argument('--mal-max-ratio', type=float, default=5.0,
+                        help='max_ratio clamp for MaliciousSGD')
     # saving path paras
     parser.add_argument('--save-dir', dest='save_dir',
                         help='The directory used to save the trained models and csv files',
