@@ -27,7 +27,7 @@ python -u vfl_framework.py --seed 42 --defense none --use-mal-optim False --use-
 python -u model_completion.py --manualSeed 42 --dataset-name CIFAR10 --dataset-path ../../data/CIFAR10 --n-labeled 40 --party-num 2 --half 16 --k 4 --resume-dir ./saved_experiment_results/saved_models/ --resume-name CIFAR10_saved_framework_lr=0.1_normal_half=16.pth --print-to-txt 0 --epochs 25
 
 # [AMC - 第1步] 恶意 VFL 训练（100 epochs）
-python -u vfl_framework.py --seed 42 --defense none --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False --mal-gamma 0.2 --mal-max-ratio 1.5 -d CIFAR10 --path-dataset ../../data/CIFAR10 --k 4 --epochs 100 --half 16 --eval-freq 10 --if-cluster-outputsA False
+python -u vfl_framework.py --seed 42 --defense none --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False --mal-gamma 1.0 --mal-max-ratio 5.0 -d CIFAR10 --path-dataset ../../data/CIFAR10 --k 4 --epochs 100 --half 16 --eval-freq 10 --if-cluster-outputsA False
 
 # [AMC - 第2步] 主动模型补全攻击（25 epochs）
 python -u model_completion.py --manualSeed 42 --dataset-name CIFAR10 --dataset-path ../../data/CIFAR10 --n-labeled 40 --party-num 2 --half 16 --k 4 --resume-dir ./saved_experiment_results/saved_models/ --resume-name CIFAR10_saved_framework_lr=0.1_mal_half=16.pth --print-to-txt 0 --epochs 25
@@ -44,7 +44,7 @@ python -u vfl_framework.py --seed 42 --defense none --use-mal-optim False --use-
 python -u model_completion.py --manualSeed 42 --dataset-name CINIC10L --dataset-path ../../data/CINIC10-L --n-labeled 140 --party-num 2 --half 16 --k 4 --resume-dir ./saved_experiment_results/saved_models/ --resume-name CINIC10L_saved_framework_lr=0.1_normal_half=16.pth --print-to-txt 0 --epochs 25
 
 # [AMC - 第1步] 恶意 VFL 训练（100 epochs）
-python -u vfl_framework.py --seed 42 --defense none --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False --mal-gamma 0.2 --mal-max-ratio 1.5 -d CINIC10L --path-dataset ../../data/CINIC10-L --k 4 --epochs 100 --half 16 --eval-freq 10 --if-cluster-outputsA False
+python -u vfl_framework.py --seed 42 --defense none --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False --mal-gamma 1.0 --mal-max-ratio 5.0 -d CINIC10L --path-dataset ../../data/CINIC10-L --k 4 --epochs 100 --half 16 --eval-freq 10 --if-cluster-outputsA False
 
 # [AMC - 第2步] 主动模型补全攻击
 python -u model_completion.py --manualSeed 42 --dataset-name CINIC10L --dataset-path ../../data/CINIC10-L --n-labeled 140 --party-num 2 --half 16 --k 4 --resume-dir ./saved_experiment_results/saved_models/ --resume-name CINIC10L_saved_framework_lr=0.1_mal_half=16.pth --print-to-txt 0 --epochs 25
@@ -67,7 +67,7 @@ python -u vfl_framework.py --seed 42 --defense kdk --kdk-k 3 --kdk-epsilon 0.45 
 python -u model_completion.py --manualSeed 42 --dataset-name CIFAR10 --dataset-path ../../data/CIFAR10 --n-labeled 40 --party-num 2 --half 16 --k 4 --resume-dir ./saved_experiment_results/saved_models/ --resume-name CIFAR10_saved_framework_lr=0.1_normal_kdk-k=3-eps=0.45_half=16.pth --print-to-txt 0 --epochs 25
 
 # [AMC - 第1步] 恶意 VFL 训练 + KDk (论文 Table 5: k=3, eps=0.50 -> ASR 40.5%/35.1%)
-python -u vfl_framework.py --seed 42 --defense kdk --kdk-k 3 --kdk-epsilon 0.50 --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False --mal-gamma 0.2 --mal-max-ratio 1.5 -d CIFAR10 --path-dataset ../../data/CIFAR10 --k 4 --epochs 100 --half 16 --eval-freq 10 --if-cluster-outputsA False
+python -u vfl_framework.py --seed 42 --defense kdk --kdk-k 3 --kdk-epsilon 0.50 --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False --mal-gamma 1.0 --mal-max-ratio 5.0 -d CIFAR10 --path-dataset ../../data/CIFAR10 --k 4 --epochs 100 --half 16 --eval-freq 10 --if-cluster-outputsA False
 
 # [AMC - 第2步] 主动模型补全攻击
 python -u model_completion.py --manualSeed 42 --dataset-name CIFAR10 --dataset-path ../../data/CIFAR10 --n-labeled 40 --party-num 2 --half 16 --k 4 --resume-dir ./saved_experiment_results/saved_models/ --resume-name CIFAR10_saved_framework_lr=0.1_mal_kdk-k=3-eps=0.5_half=16.pth --print-to-txt 0 --epochs 25
@@ -84,7 +84,7 @@ python -u vfl_framework.py --seed 42 --defense kdk --kdk-k 3 --kdk-epsilon 0.45 
 python -u model_completion.py --manualSeed 42 --dataset-name CINIC10L --dataset-path ../../data/CINIC10-L --n-labeled 140 --party-num 2 --half 16 --k 4 --resume-dir ./saved_experiment_results/saved_models/ --resume-name CINIC10L_saved_framework_lr=0.1_normal_kdk-k=3-eps=0.45_half=16.pth --print-to-txt 0 --epochs 25
 
 # [AMC - 第1步] (论文 Table 5: k=3, eps=0.50 -> ASR 34.5%/29.3%)
-python -u vfl_framework.py --seed 42 --defense kdk --kdk-k 3 --kdk-epsilon 0.50 --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False --mal-gamma 0.2 --mal-max-ratio 1.5 -d CINIC10L --path-dataset ../../data/CINIC10-L --k 4 --epochs 100 --half 16 --eval-freq 10 --if-cluster-outputsA False
+python -u vfl_framework.py --seed 42 --defense kdk --kdk-k 3 --kdk-epsilon 0.50 --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False --mal-gamma 1.0 --mal-max-ratio 5.0 -d CINIC10L --path-dataset ../../data/CINIC10-L --k 4 --epochs 100 --half 16 --eval-freq 10 --if-cluster-outputsA False
 
 # [AMC - 第2步]
 python -u model_completion.py --manualSeed 42 --dataset-name CINIC10L --dataset-path ../../data/CINIC10-L --n-labeled 140 --party-num 2 --half 16 --k 4 --resume-dir ./saved_experiment_results/saved_models/ --resume-name CINIC10L_saved_framework_lr=0.1_mal_kdk-k=3-eps=0.5_half=16.pth --print-to-txt 0 --epochs 25
@@ -106,7 +106,7 @@ python -u vfl_framework.py --seed 42 --defense l-v1 --lv1-mode anchored --lv-k-m
 python -u model_completion.py --manualSeed 42 --dataset-name CIFAR10 --dataset-path ../../data/CIFAR10 --n-labeled 40 --party-num 2 --half 16 --k 4 --resume-dir ./saved_experiment_results/saved_models/ --resume-name CIFAR10_saved_framework_lr=0.1_normal_lv1-anchored-k=3-5-eps=0.35-0.55-t=3.0_half=16.pth --print-to-txt 0 --epochs 25
 
 # [AMC - 第1步]
-python -u vfl_framework.py --seed 42 --defense l-v1 --lv1-mode anchored --lv-k-min 3 --lv-k-max 5 --lv-eps-min 0.35 --lv-eps-max 0.55 --lv-temp 3.0 --lv-alpha 0.8 --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False --mal-gamma 0.2 --mal-max-ratio 1.5 -d CIFAR10 --path-dataset ../../data/CIFAR10 --k 4 --epochs 100 --half 16 --eval-freq 10 --if-cluster-outputsA False
+python -u vfl_framework.py --seed 42 --defense l-v1 --lv1-mode anchored --lv-k-min 3 --lv-k-max 5 --lv-eps-min 0.35 --lv-eps-max 0.55 --lv-temp 3.0 --lv-alpha 0.8 --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False --mal-gamma 1.0 --mal-max-ratio 5.0 -d CIFAR10 --path-dataset ../../data/CIFAR10 --k 4 --epochs 100 --half 16 --eval-freq 10 --if-cluster-outputsA False
 
 # [AMC - 第2步]
 python -u model_completion.py --manualSeed 42 --dataset-name CIFAR10 --dataset-path ../../data/CIFAR10 --n-labeled 40 --party-num 2 --half 16 --k 4 --resume-dir ./saved_experiment_results/saved_models/ --resume-name CIFAR10_saved_framework_lr=0.1_mal_lv1-anchored-k=3-5-eps=0.35-0.55-t=3.0_half=16.pth --print-to-txt 0 --epochs 25
@@ -123,7 +123,7 @@ python -u vfl_framework.py --seed 42 --defense l-v1 --lv1-mode anchored --lv-k-m
 python -u model_completion.py --manualSeed 42 --dataset-name CINIC10L --dataset-path ../../data/CINIC10-L --n-labeled 140 --party-num 2 --half 16 --k 4 --resume-dir ./saved_experiment_results/saved_models/ --resume-name CINIC10L_saved_framework_lr=0.1_normal_lv1-anchored-k=3-5-eps=0.35-0.55-t=3.0_half=16.pth --print-to-txt 0 --epochs 25
 
 # [AMC - 第1步]
-python -u vfl_framework.py --seed 42 --defense l-v1 --lv1-mode anchored --lv-k-min 3 --lv-k-max 5 --lv-eps-min 0.35 --lv-eps-max 0.55 --lv-temp 3.0 --lv-alpha 0.8 --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False --mal-gamma 0.2 --mal-max-ratio 1.5 -d CINIC10L --path-dataset ../../data/CINIC10-L --k 4 --epochs 100 --half 16 --eval-freq 10 --if-cluster-outputsA False
+python -u vfl_framework.py --seed 42 --defense l-v1 --lv1-mode anchored --lv-k-min 3 --lv-k-max 5 --lv-eps-min 0.35 --lv-eps-max 0.55 --lv-temp 3.0 --lv-alpha 0.8 --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False --mal-gamma 1.0 --mal-max-ratio 5.0 -d CINIC10L --path-dataset ../../data/CINIC10-L --k 4 --epochs 100 --half 16 --eval-freq 10 --if-cluster-outputsA False
 
 # [AMC - 第2步]
 python -u model_completion.py --manualSeed 42 --dataset-name CINIC10L --dataset-path ../../data/CINIC10-L --n-labeled 140 --party-num 2 --half 16 --k 4 --resume-dir ./saved_experiment_results/saved_models/ --resume-name CINIC10L_saved_framework_lr=0.1_mal_lv1-anchored-k=3-5-eps=0.35-0.55-t=3.0_half=16.pth --print-to-txt 0 --epochs 25
@@ -145,7 +145,7 @@ python -u vfl_framework.py --seed 42 --defense l-v2 --lv-k-min 3 --lv-k-max 5 --
 python -u model_completion.py --manualSeed 42 --dataset-name CIFAR10 --dataset-path ../../data/CIFAR10 --n-labeled 40 --party-num 2 --half 16 --k 4 --resume-dir ./saved_experiment_results/saved_models/ --resume-name CIFAR10_saved_framework_lr=0.1_normal_lv2-k=3-5-eps=0.35-0.55-b=0.6-gd=0.15-gn=0.08_half=16.pth --print-to-txt 0 --epochs 25
 
 # [AMC - 第1步]
-python -u vfl_framework.py --seed 42 --defense l-v2 --lv-k-min 3 --lv-k-max 5 --lv-eps-min 0.35 --lv-eps-max 0.55 --lv-temp 3.0 --lv-alpha 0.8 --lv2-beta 0.6 --lv2-grad-damp 0.15 --lv2-grad-noise 0.08 --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False --mal-gamma 0.2 --mal-max-ratio 1.5 -d CIFAR10 --path-dataset ../../data/CIFAR10 --k 4 --epochs 100 --half 16 --eval-freq 10 --if-cluster-outputsA False
+python -u vfl_framework.py --seed 42 --defense l-v2 --lv-k-min 3 --lv-k-max 5 --lv-eps-min 0.35 --lv-eps-max 0.55 --lv-temp 3.0 --lv-alpha 0.8 --lv2-beta 0.6 --lv2-grad-damp 0.15 --lv2-grad-noise 0.08 --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False --mal-gamma 1.0 --mal-max-ratio 5.0 -d CIFAR10 --path-dataset ../../data/CIFAR10 --k 4 --epochs 100 --half 16 --eval-freq 10 --if-cluster-outputsA False
 
 # [AMC - 第2步]
 python -u model_completion.py --manualSeed 42 --dataset-name CIFAR10 --dataset-path ../../data/CIFAR10 --n-labeled 40 --party-num 2 --half 16 --k 4 --resume-dir ./saved_experiment_results/saved_models/ --resume-name CIFAR10_saved_framework_lr=0.1_mal_lv2-k=3-5-eps=0.35-0.55-b=0.6-gd=0.15-gn=0.08_half=16.pth --print-to-txt 0 --epochs 25
@@ -162,7 +162,7 @@ python -u vfl_framework.py --seed 42 --defense l-v2 --lv-k-min 3 --lv-k-max 5 --
 python -u model_completion.py --manualSeed 42 --dataset-name CINIC10L --dataset-path ../../data/CINIC10-L --n-labeled 140 --party-num 2 --half 16 --k 4 --resume-dir ./saved_experiment_results/saved_models/ --resume-name CINIC10L_saved_framework_lr=0.1_normal_lv2-k=3-5-eps=0.35-0.55-b=0.6-gd=0.15-gn=0.08_half=16.pth --print-to-txt 0 --epochs 25
 
 # [AMC - 第1步]
-python -u vfl_framework.py --seed 42 --defense l-v2 --lv-k-min 3 --lv-k-max 5 --lv-eps-min 0.35 --lv-eps-max 0.55 --lv-temp 3.0 --lv-alpha 0.8 --lv2-beta 0.6 --lv2-grad-damp 0.15 --lv2-grad-noise 0.08 --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False --mal-gamma 0.2 --mal-max-ratio 1.5 -d CINIC10L --path-dataset ../../data/CINIC10-L --k 4 --epochs 100 --half 16 --eval-freq 10 --if-cluster-outputsA False
+python -u vfl_framework.py --seed 42 --defense l-v2 --lv-k-min 3 --lv-k-max 5 --lv-eps-min 0.35 --lv-eps-max 0.55 --lv-temp 3.0 --lv-alpha 0.8 --lv2-beta 0.6 --lv2-grad-damp 0.15 --lv2-grad-noise 0.08 --use-mal-optim True --use-mal-optim-all False --use-mal-optim-top False --mal-gamma 1.0 --mal-max-ratio 5.0 -d CINIC10L --path-dataset ../../data/CINIC10-L --k 4 --epochs 100 --half 16 --eval-freq 10 --if-cluster-outputsA False
 
 # [AMC - 第2步]
 python -u model_completion.py --manualSeed 42 --dataset-name CINIC10L --dataset-path ../../data/CINIC10-L --n-labeled 140 --party-num 2 --half 16 --k 4 --resume-dir ./saved_experiment_results/saved_models/ --resume-name CINIC10L_saved_framework_lr=0.1_mal_lv2-k=3-5-eps=0.35-0.55-b=0.6-gd=0.15-gn=0.08_half=16.pth --print-to-txt 0 --epochs 25
