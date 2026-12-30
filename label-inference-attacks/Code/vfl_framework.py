@@ -233,7 +233,38 @@ class VflFramework(nn.Module):
             sample_indices=sample_indices,
         )
 
-        if args.use_top_model:
+        if args.use_top_model and self.defense.uses_decoupled_passive_grad():
+            # --- Dual-Head Decoupled Path (e.g., L-v2) ---
+            # 1) Utility Head: Top Model + Active bm_b train on true labels with emb_a.detach()
+            #    so ZERO hard-label gradient leaks to Passive Party.
+            self.top_model.train(mode=True)
+            output_framework = self.top_model(
+                input_tensor_top_model_a.detach(), input_tensor_top_model_b
+            )
+            loss_framework = self.loss_func_top_model(output_framework, target)
+            aux_loss = self.defense.compute_aux_loss(
+                input_tensor_top_model_a, input_tensor_top_model_b,
+                target, target, output_framework
+            )
+            if aux_loss is not None:
+                loss_framework = loss_framework + aux_loss
+            self.optimizer_top_model.zero_grad()
+            loss_framework.backward()
+            self.optimizer_top_model.step()
+
+            grad_output_bottom_model_b = input_tensor_top_model_b.grad
+            # 2) Privacy Head: Server-local privacy head generates k-anonymous grad_a for Passive bm_a
+            grad_output_bottom_model_a = self.defense.compute_passive_grad(
+                emb_a=input_tensor_top_model_a,
+                emb_b=input_tensor_top_model_b,
+                x_a=x_a,
+                x_b=x_b,
+                hard_target=target,
+                top_model=self.top_model,
+                use_top_model=args.use_top_model,
+                sample_indices=sample_indices,
+            )
+        elif args.use_top_model:
             self.top_model.train(mode=True)
             output_framework = self.top_model(input_tensor_top_model_a, input_tensor_top_model_b)
             # --top model backward/update--
@@ -248,6 +279,8 @@ class VflFramework(nn.Module):
             self.optimizer_top_model.zero_grad()
             loss_framework.backward()
             self.optimizer_top_model.step()
+            grad_output_bottom_model_a = input_tensor_top_model_a.grad
+            grad_output_bottom_model_b = input_tensor_top_model_b.grad
         else:
             output_framework = input_tensor_top_model_a + input_tensor_top_model_b
             loss_framework = self.loss_func_top_model(output_framework, effective_target)
@@ -258,10 +291,8 @@ class VflFramework(nn.Module):
             if aux_loss is not None:
                 loss_framework = loss_framework + aux_loss
             loss_framework.backward()
-
-        # read grad of: input of top model(also output of bottom models), which will be used as bottom model's target
-        grad_output_bottom_model_a = input_tensor_top_model_a.grad
-        grad_output_bottom_model_b = input_tensor_top_model_b.grad
+            grad_output_bottom_model_a = input_tensor_top_model_a.grad
+            grad_output_bottom_model_b = input_tensor_top_model_b.grad
 
         # defenses here: the server(who controls top model) can defend against label inference attack by protecting
         # print("before defense, grad_output_bottom_model_a:", grad_output_bottom_model_a)

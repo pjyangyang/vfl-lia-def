@@ -519,11 +519,13 @@ def validate(valloader, model, criterion, epoch, use_cuda, mode, num_classes, cl
     return losses.avg, top1.avg, topk.avg
 
 
-def save_checkpoint(state, is_best, checkpoint=args.out, filename=f'{args.dataset_name}_mc_checkpoint.pth'):
+def save_checkpoint(state, is_best, checkpoint=args.out, filename=None):
+    if filename is None:
+        filename = f'{args.dataset_name}_pid{os.getpid()}_mc_checkpoint.pth'
     filepath = os.path.join(checkpoint, filename)
     torch.save(state, filepath)
     if is_best:
-        shutil.copyfile(filepath, os.path.join(checkpoint, f'{args.dataset_name}_mc_best.pth'))
+        shutil.copyfile(filepath, os.path.join(checkpoint, f'{args.dataset_name}_pid{os.getpid()}_mc_best.pth'))
 
 
 def linear_rampup(current, rampup_length=args.epochs):

@@ -56,9 +56,9 @@ class Lv1Defense(KDkDefense):
     def __init__(self, args):
         super().__init__(args)
         self.k_min = max(2, min(getattr(args, "lv_k_min", 3), self.num_classes))
-        self.k_max = max(self.k_min, min(getattr(args, "lv_k_max", 5), self.num_classes))
-        self.eps_min = float(getattr(args, "lv_eps_min", 0.35))
-        self.eps_max = float(getattr(args, "lv_eps_max", 0.55))
+        self.k_max = max(self.k_min, min(getattr(args, "lv_k_max", 4), self.num_classes))
+        self.eps_min = float(getattr(args, "lv_eps_min", 0.42))
+        self.eps_max = float(getattr(args, "lv_eps_max", 0.58))
         self.temp = max(1e-3, float(getattr(args, "lv_temp", 3.0)))
         self.alpha = float(getattr(args, "lv_alpha", 0.8))
         norm_flag = getattr(args, "lv_norm_risk", "True")

@@ -79,30 +79,30 @@ def add_defense_args(parser) -> None:
         default="./saved_experiment_results/teacher_models",
         help="Directory to save/load trained KDk local teacher models",
     )
-    # L-v1 & L-v2 Adaptive Soft-Label Defense parameters (fairly aligned around KDk paper operating point k=3, eps=0.45..0.50)
+    # L-v1 Single-Head Adaptive Soft-Label Defense parameters (compact k in [3, 4] avoids big-k dilution)
     group.add_argument(
         "--lv-k-min",
         type=int,
         default=3,
-        help="L-v1/L-v2 minimum candidate class count k_min (default: 3 to avoid k=2 label flip)",
+        help="L-v1 minimum candidate class count k_min (default: 3)",
     )
     group.add_argument(
         "--lv-k-max",
         type=int,
-        default=5,
-        help="L-v1/L-v2 maximum candidate class count k_max (default: 5)",
+        default=4,
+        help="L-v1 maximum candidate class count k_max (default: 4 to avoid single-head dilution)",
     )
     group.add_argument(
         "--lv-eps-min",
         type=float,
-        default=0.35,
-        help="L-v1/L-v2 minimum softening strength eps_min (default: 0.35)",
+        default=0.42,
+        help="L-v1 minimum softening strength eps_min (default: 0.42)",
     )
     group.add_argument(
         "--lv-eps-max",
         type=float,
-        default=0.55,
-        help="L-v1/L-v2 maximum softening strength eps_max (default: 0.55, mean ~0.48 aligned with KDk paper)",
+        default=0.58,
+        help="L-v1 maximum softening strength eps_max (default: 0.58, centered around KDk paper 0.45..0.50)",
     )
     group.add_argument(
         "--lv-temp",
@@ -129,6 +129,31 @@ def add_defense_args(parser) -> None:
         choices=["anchored", "raw"],
         help="L-v1 soft-label formula: 'anchored' (fixed: true label anchored) or 'raw' (original diagram formula for ablation)",
     )
+    # L-v2 Dual-Head Decoupled Coupled-(k, eta) Adaptive Defense parameters
+    group.add_argument(
+        "--lv2-k-min",
+        type=int,
+        default=3,
+        help="L-v2 minimum k-anonymity cluster size k_min (default: 3)",
+    )
+    group.add_argument(
+        "--lv2-k-max",
+        type=int,
+        default=6,
+        help="L-v2 maximum k-anonymity cluster size k_max (default: 6; coupled with eta*(k-1)/k so larger k strictly raises privacy)",
+    )
+    group.add_argument(
+        "--lv2-eta-min",
+        type=float,
+        default=0.90,
+        help="L-v2 minimum k-anonymity tightness eta_min in (0, 1]: eps_priv = eta * (k - 1) / k",
+    )
+    group.add_argument(
+        "--lv2-eta-max",
+        type=float,
+        default=1.00,
+        help="L-v2 maximum k-anonymity tightness eta_max in (0, 1]: 1.0 gives exact uniform 1/k anonymity on high-risk samples",
+    )
     group.add_argument(
         "--lv2-beta",
         type=float,
@@ -138,12 +163,12 @@ def add_defense_args(parser) -> None:
     group.add_argument(
         "--lv2-grad-damp",
         type=float,
-        default=0.15,
-        help="L-v2 anti-AMC passive gradient damping factor lambda_g (0 disables damping)",
+        default=0.30,
+        help="L-v2 anti-AMC passive gradient damping & norm-balance factor (0 disables damping)",
     )
     group.add_argument(
         "--lv2-grad-noise",
         type=float,
-        default=0.08,
+        default=0.15,
         help="L-v2 risk-scaled relative directional noise sigma_g on passive gradient (0 disables noise)",
     )

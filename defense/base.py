@@ -42,12 +42,39 @@ class DefenseBase:
         for Top Model loss computation.
 
         Optional kwargs provided by VflFramework:
-          emb_a, emb_b, top_model, use_top_model.
+          emb_a, emb_b, top_model, use_top_model, sample_indices.
 
         Note: Ground-truth `target` is still kept separately by VflFramework for
         accurate DLI evaluation and logging.
         """
         return target
+
+    def uses_decoupled_passive_grad(self) -> bool:
+        """Return True if this defense decouples Top Model utility training (hard labels)
+        from Passive Party privacy backpropagation via `compute_passive_grad(...)`.
+        """
+        return False
+
+    def compute_passive_grad(
+        self,
+        emb_a: torch.Tensor,
+        emb_b: torch.Tensor,
+        x_a: torch.Tensor,
+        x_b: torch.Tensor,
+        hard_target: torch.Tensor,
+        top_model=None,
+        use_top_model: bool = True,
+        sample_indices=None,
+    ) -> Optional[torch.Tensor]:
+        """Optional hook for dual-head decoupled defenses (e.g., L-v2).
+
+        When `uses_decoupled_passive_grad()` is True and `use_top_model` is True,
+        VflFramework updates `top_model` and Active `bm_b` using `emb_a.detach()`
+        with hard labels (zero hard-label gradient leakage to Passive Party), and
+        calls this method to obtain the privacy-protected gradient `grad_a` sent
+        back to Passive `bm_a`.
+        """
+        return None
 
     def compute_aux_loss(
         self,
