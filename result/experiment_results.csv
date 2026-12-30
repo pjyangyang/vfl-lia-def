@@ -1,19 +1,19 @@
-﻿数据集,攻击,指标,无防御_实测(seed=42),论文参考值,KDk,L-v1,L-v2
-CIFAR10,PMC,Top-1 ACC,81.41%,82.80%,,,
-CIFAR10,PMC,Top-4 ACC,96.52%,-,,,
-CIFAR10,PMC,Top-1 ASR (Train / Test),83.71% / 64.30%,80.24% / 62.99%,,,
-CIFAR10,PMC,Top-4 ASR (Train / Test),98.64% / 92.18%,-,,,
-CIFAR10,AMC,Top-1 ACC,运行中,81.39%,,,
-CIFAR10,AMC,Top-4 ACC,运行中,-,,,
-CIFAR10,AMC,Top-1 ASR (Train / Test),运行中,84.84% / 63.42%,,,
-CIFAR10,AMC,Top-4 ASR (Train / Test),运行中,-,,,
-CIFAR10,DLI,ASR,100.00%,100.00%,,,
-CINIC10L,PMC,Top-1 ACC,待运行,73.69%,,,
-CINIC10L,PMC,Top-4 ACC,待运行,-,,,
-CINIC10L,PMC,Top-1 ASR (Train / Test),待运行,~75%,,,
-CINIC10L,PMC,Top-4 ASR (Train / Test),待运行,-,,,
-CINIC10L,AMC,Top-1 ACC,待运行,74.00%,,,
-CINIC10L,AMC,Top-4 ACC,待运行,-,,,
-CINIC10L,AMC,Top-1 ASR (Train / Test),待运行,78.18% / 59.95%,,,
-CINIC10L,AMC,Top-4 ASR (Train / Test),待运行,-,,,
-CINIC10L,DLI,ASR,待运行,100.00%,,,
+﻿数据集,攻击,指标,无防御,论文,kdk,kdk论文,L-v1,L-v2
+CIFAR10,PMC,Top-1 ACC,81.41%,82.80%,待重测,79.0%,待重测,待重测
+CIFAR10,PMC,Top-4 ACC,96.52%,-,待重测,-,待重测,待重测
+CIFAR10,PMC,Top-1 ASR,83.71% / 64.30%,80.24% / 62.99%,待重测,43.9% / 35.8%,待重测,待重测
+CIFAR10,PMC,Top-4 ASR,98.64% / 92.18%,-,待重测,-,待重测,待重测
+CIFAR10,AMC,Top-1 ACC,待重测,81.39%,待重测,79.0%,待重测,待重测
+CIFAR10,AMC,Top-4 ACC,待重测,-,待重测,-,待重测,待重测
+CIFAR10,AMC,Top-1 ASR,待重测,84.84% / 63.42%,待重测,40.5% / 35.1%,待重测,待重测
+CIFAR10,AMC,Top-4 ASR,待重测,-,待重测,-,待重测,待重测
+CIFAR10,DLI,ASR,100.00%,100.00%,35.36%,38.5%,待重测,待重测
+CINIC10L,PMC,Top-1 ACC,70.32%,73.69%,待测,64.3%,待测,待测
+CINIC10L,PMC,Top-4 ACC,95.15%,-,待测,-,待测,待测
+CINIC10L,PMC,Top-1 ASR,62.07% / 53.70%,72.06% / 54.40%,待测,32.0% / 26.0%,待测,待测
+CINIC10L,PMC,Top-4 ASR,92.12% / 87.20%,-,待测,-,待测,待测
+CINIC10L,AMC,Top-1 ACC,待重测,74.00%,待测,64.3%,待测,待测
+CINIC10L,AMC,Top-4 ACC,待重测,-,待测,-,待测,待测
+CINIC10L,AMC,Top-1 ASR,待重测,78.18% / 59.95%,待测,34.5% / 29.3%,待测,待测
+CINIC10L,AMC,Top-4 ASR,待重测,-,待测,-,待测,待测
+CINIC10L,DLI,ASR,100.00%,100.00%,待测,38.3%,待测,待测

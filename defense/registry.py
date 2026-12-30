@@ -42,18 +42,18 @@ def add_defense_args(parser) -> None:
         default="none",
         help="Defense plugin name registered in defense/ (e.g., none, kdk, dcor, ...)",
     )
-    # KDk (Neurocomputing 2025) parameters
+    # KDk (Neurocomputing 2025) parameters — defaults match Table 4/7/8 (PMC/DLI: k=3, eps=0.45; pass eps=0.50 for AMC)
     group.add_argument(
         "--kdk-k",
         type=int,
-        default=4,
-        help="KDk k-anonymity parameter (number of non-zero classes in soft labels; paper default varies by dataset, e.g. 4 for 10-class)",
+        default=3,
+        help="KDk k-anonymity parameter (paper Table 4/5/7/8 default: 3 for CIFAR-10/CINIC-10/CIFAR-100/Yahoo, 2 for Criteo)",
     )
     group.add_argument(
         "--kdk-epsilon",
         type=float,
-        default=0.65,
-        help="KDk soft-label epsilon: true label gets (1 - epsilon), top-(k-1) others share epsilon (author code default: 0.65)",
+        default=0.45,
+        help="KDk soft-label epsilon (paper Table 4/7 default: 0.45 for CIFAR-10/CINIC-10 PMC & DLI; Table 5: 0.50 for AMC)",
     )
     group.add_argument(
         "--kdk-teacher-epochs",
@@ -79,30 +79,30 @@ def add_defense_args(parser) -> None:
         default="./saved_experiment_results/teacher_models",
         help="Directory to save/load trained KDk local teacher models",
     )
-    # L-v1 & L-v2 Adaptive Soft-Label Defense parameters
+    # L-v1 & L-v2 Adaptive Soft-Label Defense parameters (fairly aligned around KDk paper operating point k=3, eps=0.45..0.50)
     group.add_argument(
         "--lv-k-min",
         type=int,
-        default=2,
-        help="L-v1/L-v2 minimum candidate class count k_min",
+        default=3,
+        help="L-v1/L-v2 minimum candidate class count k_min (default: 3 to avoid k=2 label flip)",
     )
     group.add_argument(
         "--lv-k-max",
         type=int,
-        default=6,
-        help="L-v1/L-v2 maximum candidate class count k_max",
+        default=5,
+        help="L-v1/L-v2 maximum candidate class count k_max (default: 5)",
     )
     group.add_argument(
         "--lv-eps-min",
         type=float,
-        default=0.45,
-        help="L-v1/L-v2 minimum softening strength eps_min",
+        default=0.35,
+        help="L-v1/L-v2 minimum softening strength eps_min (default: 0.35)",
     )
     group.add_argument(
         "--lv-eps-max",
         type=float,
-        default=0.75,
-        help="L-v1/L-v2 maximum softening strength eps_max",
+        default=0.55,
+        help="L-v1/L-v2 maximum softening strength eps_max (default: 0.55, mean ~0.48 aligned with KDk paper)",
     )
     group.add_argument(
         "--lv-temp",
@@ -113,7 +113,7 @@ def add_defense_args(parser) -> None:
     group.add_argument(
         "--lv-alpha",
         type=float,
-        default=0.5,
+        default=0.8,
         help="L-v1/L-v2 uniform-mixing weight alpha among non-target top-(k-1) classes (0=pure teacher, 1=pure uniform)",
     )
     group.add_argument(
@@ -138,12 +138,12 @@ def add_defense_args(parser) -> None:
     group.add_argument(
         "--lv2-grad-damp",
         type=float,
-        default=0.25,
+        default=0.15,
         help="L-v2 anti-AMC passive gradient damping factor lambda_g (0 disables damping)",
     )
     group.add_argument(
         "--lv2-grad-noise",
         type=float,
-        default=0.15,
+        default=0.08,
         help="L-v2 risk-scaled relative directional noise sigma_g on passive gradient (0 disables noise)",
     )

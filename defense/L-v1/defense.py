@@ -55,12 +55,12 @@ class Lv1Defense(KDkDefense):
 
     def __init__(self, args):
         super().__init__(args)
-        self.k_min = max(2, min(getattr(args, "lv_k_min", 2), self.num_classes))
-        self.k_max = max(self.k_min, min(getattr(args, "lv_k_max", 6), self.num_classes))
-        self.eps_min = float(getattr(args, "lv_eps_min", 0.45))
-        self.eps_max = float(getattr(args, "lv_eps_max", 0.75))
+        self.k_min = max(2, min(getattr(args, "lv_k_min", 3), self.num_classes))
+        self.k_max = max(self.k_min, min(getattr(args, "lv_k_max", 5), self.num_classes))
+        self.eps_min = float(getattr(args, "lv_eps_min", 0.35))
+        self.eps_max = float(getattr(args, "lv_eps_max", 0.55))
         self.temp = max(1e-3, float(getattr(args, "lv_temp", 3.0)))
-        self.alpha = float(getattr(args, "lv_alpha", 0.5))
+        self.alpha = float(getattr(args, "lv_alpha", 0.8))
         norm_flag = getattr(args, "lv_norm_risk", "True")
         self.norm_risk = (
             ast.literal_eval(norm_flag) if isinstance(norm_flag, str) else bool(norm_flag)
@@ -72,10 +72,10 @@ class Lv1Defense(KDkDefense):
         self.margin_q_high: float = 1.0
 
     def _compute_teacher_probs_and_margin(
-        self, x_b: torch.Tensor
+        self, x_b: torch.Tensor, sample_indices=None
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         with torch.no_grad():
-            logits = self.teacher(x_b)
+            logits = self._get_teacher_logits(x_b, sample_indices=sample_indices)
             probs = F.softmax(logits / self.temp, dim=1)
             top2 = torch.topk(probs, k=min(2, probs.size(1)), dim=1).values
             if top2.size(1) == 2:
@@ -89,22 +89,28 @@ class Lv1Defense(KDkDefense):
             self.margin_q_low, self.margin_q_high = 0.0, 1.0
             return
 
-        margins = []
-        self.teacher.eval()
-        with torch.no_grad():
-            for batch_idx, (inputs, _) in enumerate(train_loader):
-                if self.dataset == "Yahoo":
-                    for i in range(len(inputs)):
-                        inputs[i] = inputs[i].long().to(self.device)
-                else:
-                    inputs = inputs.float().to(self.device)
-                _, x_b = split_data_fn(inputs)
-                _, m = self._compute_teacher_probs_and_margin(x_b)
-                margins.append(m.detach().cpu())
-                if self.dataset == "Criteo" and batch_idx + 1 == train_loader.train_batches_num:
-                    break
-
-        all_m = torch.cat(margins, dim=0)
+        if self._cached_teacher_logits is not None:
+            with torch.no_grad():
+                probs = F.softmax(self._cached_teacher_logits / self.temp, dim=1)
+                top2 = torch.topk(probs, k=min(2, probs.size(1)), dim=1).values
+                all_m = (top2[:, 0] - top2[:, 1]) if top2.size(1) == 2 else top2[:, 0]
+                all_m = all_m.detach().cpu()
+        else:
+            margins = []
+            self.teacher.eval()
+            with torch.no_grad():
+                for batch_idx, (inputs, _) in enumerate(train_loader):
+                    if self.dataset == "Yahoo":
+                        for i in range(len(inputs)):
+                            inputs[i] = inputs[i].long().to(self.device)
+                    else:
+                        inputs = inputs.float().to(self.device)
+                    _, x_b = split_data_fn(inputs)
+                    _, m = self._compute_teacher_probs_and_margin(x_b)
+                    margins.append(m.detach().cpu())
+                    if self.dataset == "Criteo" and batch_idx + 1 == train_loader.train_batches_num:
+                        break
+            all_m = torch.cat(margins, dim=0)
         q_low = float(torch.quantile(all_m, 0.05).item())
         q_high = float(torch.quantile(all_m, 0.95).item())
         if q_high - q_low < 1e-4:
@@ -186,6 +192,14 @@ class Lv1Defense(KDkDefense):
             val_sum > 1e-12, kept_vals / val_sum.clamp_min(1e-12), uniform_other
         )
         blended_other = (1.0 - self.alpha) * teacher_other + self.alpha * uniform_other
+        # Argmax-preservation safety guard: if any decoy probability would exceed
+        # (1 - eps_i) - margin, smoothly increase uniform mixing for that sample so
+        # the ground-truth label strictly remains the unique argmax.
+        true_mass = (1.0 - eps_i).unsqueeze(1)
+        max_other_mass = (eps_i.unsqueeze(1) * blended_other).max(dim=1, keepdim=True).values
+        unsafe = max_other_mass >= (true_mass - 0.05)
+        if unsafe.any():
+            blended_other = torch.where(unsafe, uniform_other, blended_other)
         q_other_sorted = eps_i.unsqueeze(1) * blended_other * mask_other.float()
 
         soft = torch.zeros_like(probs)
@@ -202,7 +216,9 @@ class Lv1Defense(KDkDefense):
     ) -> torch.Tensor:
         if self.teacher is None:
             raise RuntimeError("Lv1Defense.prepare() must be called before training.")
-        probs, margin = self._compute_teacher_probs_and_margin(x_b)
+        probs, margin = self._compute_teacher_probs_and_margin(
+            x_b, sample_indices=kwargs.get("sample_indices", None)
+        )
         risk = self._normalize_active_margin(margin)
         k_i, eps_i = self._compute_dynamic_k_eps(risk)
         return self.build_adaptive_soft_labels(probs, target, k_i, eps_i)

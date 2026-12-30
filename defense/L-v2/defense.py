@@ -54,8 +54,8 @@ class Lv2Defense(Lv1Defense):
         # Always use anchored mode in L-v2 to prevent teacher mislabeling
         self.mode = "anchored"
         self.beta = float(getattr(args, "lv2_beta", 0.6))
-        self.grad_damp = float(getattr(args, "lv2_grad_damp", 0.25))
-        self.grad_noise = float(getattr(args, "lv2_grad_noise", 0.15))
+        self.grad_damp = float(getattr(args, "lv2_grad_damp", 0.15))
+        self.grad_noise = float(getattr(args, "lv2_grad_noise", 0.08))
 
         # Cached per-batch passive dependency risk r_B for protect_gradients()
         self._last_passive_risk: Optional[torch.Tensor] = None
@@ -113,7 +113,9 @@ class Lv2Defense(Lv1Defense):
         if self.teacher is None:
             raise RuntimeError("Lv2Defense.prepare() must be called before training.")
 
-        probs, margin = self._compute_teacher_probs_and_margin(x_b)
+        probs, margin = self._compute_teacher_probs_and_margin(
+            x_b, sample_indices=kwargs.get("sample_indices", None)
+        )
         r_a = self._normalize_active_margin(margin)
 
         r_b = self._compute_passive_dependency_risk(

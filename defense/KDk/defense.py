@@ -83,6 +83,7 @@ class KDkDefense(DefenseBase):
         self.teacher: nn.Module = None
         self.device: torch.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.num_classes: int = self._infer_num_classes(self.dataset)
+        self._cached_teacher_logits = None
 
         if self.top_k > self.num_classes:
             print(
@@ -252,6 +253,30 @@ class KDkDefense(DefenseBase):
         for p in self.teacher.parameters():
             p.requires_grad_(False)
 
+        # Lossless offline Teacher logits cache (KDk paper Sec. 5.2: single pass before VFL)
+        if hasattr(train_loader, "x") and hasattr(train_loader, "n"):
+            logits_chunks = []
+            bs_cache = 512
+            with torch.no_grad():
+                for start in range(0, train_loader.n, bs_cache):
+                    end = min(start + bs_cache, train_loader.n)
+                    bx = train_loader.x[start:end].float().div_(255.0).to(self.device)
+                    if getattr(train_loader, "mean", None) is not None:
+                        bx.sub_(train_loader.mean.to(self.device)).div_(train_loader.std.to(self.device))
+                    _, x_b = split_data_fn(bx)
+                    logits_chunks.append(self.teacher(x_b))
+            self._cached_teacher_logits = torch.cat(logits_chunks, dim=0)
+            print(
+                f"[{self.name}] Cached offline teacher logits for {self._cached_teacher_logits.size(0)} "
+                f"training samples (100% lossless, avoids redundant ResNet-50 passes)."
+            )
+
+    def _get_teacher_logits(self, x_b: torch.Tensor, sample_indices=None) -> torch.Tensor:
+        if sample_indices is not None and self._cached_teacher_logits is not None:
+            return self._cached_teacher_logits.index_select(0, sample_indices)
+        with torch.no_grad():
+            return self.teacher(x_b)
+
     def get_topk(self, probs: torch.Tensor, hard_targets: torch.Tensor) -> torch.Tensor:
         """Construct k-anonymous soft labels vectorized on GPU.
 
@@ -283,7 +308,7 @@ class KDkDefense(DefenseBase):
         if self.teacher is None:
             raise RuntimeError("KDkDefense.prepare() must be called before training.")
         with torch.no_grad():
-            logits = self.teacher(x_b)
+            logits = self._get_teacher_logits(x_b, sample_indices=kwargs.get("sample_indices", None))
             probs = F.softmax(logits, dim=1)
             return self.get_topk(probs, target)
 

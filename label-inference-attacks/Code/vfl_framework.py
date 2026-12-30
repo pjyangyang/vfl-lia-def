@@ -180,7 +180,7 @@ class VflFramework(nn.Module):
             out = out_a + out_b
         return out
 
-    def simulate_train_round_per_batch(self, data, target):
+    def simulate_train_round_per_batch(self, data, target, sample_indices=None):
         timer_mal = 0
         timer_benign = 0
         # simulate: bottom models forward, top model forward, top model backward and update, bottom backward and update
@@ -230,6 +230,7 @@ class VflFramework(nn.Module):
             emb_b=input_tensor_top_model_b,
             top_model=self.top_model,
             use_top_model=args.use_top_model,
+            sample_indices=sample_indices,
         )
 
         if args.use_top_model:
@@ -431,6 +432,7 @@ class FastGpuImageLoader:
         self.shuffle = shuffle
         self.n = len(self.y)
         self.dataset = range(self.n)
+        self.last_batch_indices = None
         if mean is not None and std is not None:
             self.mean = torch.tensor(mean, dtype=torch.float32, device='cuda').view(1, 3, 1, 1)
             self.std = torch.tensor(std, dtype=torch.float32, device='cuda').view(1, 3, 1, 1)
@@ -450,9 +452,11 @@ class FastGpuImageLoader:
             end = min(start + self.batch_size, self.n)
             if perm is not None:
                 idx = perm[start:end]
+                self.last_batch_indices = idx
                 bx = self.x.index_select(0, idx).float().div_(255.0)
                 by = self.y.index_select(0, idx)
             else:
+                self.last_batch_indices = torch.arange(start, end, device='cuda')
                 bx = self.x[start:end].float().div_(255.0)
                 by = self.y[start:end]
             if self.mean is not None:
@@ -594,7 +598,8 @@ def main():
             else:
                 data = data.float().cuda()
                 target = target.long().cuda()
-            loss_framework = model.simulate_train_round_per_batch(data, target)
+            sample_indices = getattr(train_loader, 'last_batch_indices', None)
+            loss_framework = model.simulate_train_round_per_batch(data, target, sample_indices=sample_indices)
             if batch_idx % 25 == 0:
                 if args.dataset == 'Criteo':
                     num_samples = len(train_loader) * BATCH_SIZE
@@ -642,6 +647,49 @@ def main():
                            loss_func_top_model=model.loss_func_top_model)
             print('Evaluation on the testing dataset:')
             test_per_epoch(test_loader=val_loader, framework=model, k=args.k, loss_func_top_model=model.loss_func_top_model)
+
+    # Automatic post-training health check to detect passive-party collapse
+    if args.dataset in ['CIFAR10', 'CIFAR100', 'CINIC10L']:
+        model.malicious_bottom_model_a.eval()
+        model.benign_bottom_model_b.eval()
+        model.top_model.eval()
+        with torch.no_grad():
+            eas, ebs, ys = [], [], []
+            for b_idx, (data, target) in enumerate(val_loader):
+                data = data.float().cuda()
+                target = target.long().cuda()
+                xa, xb = split_data(data)
+                eas.append(model.malicious_bottom_model_a(xa))
+                ebs.append(model.benign_bottom_model_b(xb))
+                ys.append(target)
+                if sum(t.size(0) for t in ys) >= 2048:
+                    break
+            ea = torch.cat(eas, dim=0)
+            eb = torch.cat(ebs, dim=0)
+            y = torch.cat(ys, dim=0)
+            if args.use_top_model:
+                out_f = model.top_model(ea, eb)
+                out_a = model.top_model(ea, torch.zeros_like(eb))
+                out_b = model.top_model(torch.zeros_like(ea), eb)
+                w_a = model.top_model.fc1top.weight[:, :ea.size(1)].norm().item()
+                w_b = model.top_model.fc1top.weight[:, ea.size(1):].norm().item()
+            else:
+                out_f = ea + eb
+                out_a = ea
+                out_b = eb
+                w_a, w_b = 0.0, 0.0
+            acc_f = (out_f.argmax(1) == y).float().mean().item() * 100.0
+            acc_a = (out_a.argmax(1) == y).float().mean().item() * 100.0
+            acc_b = (out_b.argmax(1) == y).float().mean().item() * 100.0
+            ea_std = ea.std(dim=0).mean().item()
+            pa_norm = sum(p.float().norm().item() for p in model.malicious_bottom_model_a.parameters())
+            pb_norm = sum(p.float().norm().item() for p in model.benign_bottom_model_b.parameters())
+            print(
+                f"[HealthCheck] Full={acc_f:.2f}% | A-only={acc_a:.2f}% | B-only={acc_b:.2f}% | "
+                f"wA/wB={w_a:.2f}/{w_b:.2f} | bm_a/bm_b norm={pa_norm:.2f}/{pb_norm:.2f} | ea_std={ea_std:.4f}"
+            )
+            if pa_norm < 1.0 or ea_std < 1e-4:
+                print("[HealthCheck WARNING] Passive bottom_model_a collapsed! ASR will be artificially random.")
 
     # save model state_dicts (PyTorch 2.x safe, avoids pickling optimizer/dynamo internals with dill)
     torch.save({

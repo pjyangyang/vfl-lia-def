@@ -70,9 +70,6 @@ class MaliciousSGD(Optimizer):
             if not params:
                 continue
 
-            if weight_decay != 0:
-                torch._foreach_add_(grads, params, alpha=weight_decay)
-
             if momentum != 0:
                 bufs = []
                 upd_bufs = []
@@ -97,8 +94,9 @@ class MaliciousSGD(Optimizer):
             else:
                 d_ps = grads
 
-            # Flatten across all parameter tensors in this group for single-pass vectorized scaling
-            # (100% mathematically equivalent to per-parameter scaling, without mutating momentum_buffer)
+            # Flatten task-only gradients across parameters for vectorized adaptive scaling.
+            # Weight decay is applied AFTER scaling so weak gradients under soft-label
+            # defenses cannot cause MaliciousSGD to amplify weight decay and collapse bm_a.
             sizes = [t.numel() for t in d_ps]
             shapes = [t.shape for t in d_ps]
             flat_cur = torch.cat([t.reshape(-1) for t in d_ps])
@@ -110,10 +108,15 @@ class MaliciousSGD(Optimizer):
                     ratio = 1.0 + self.gamma_lr_scale_up * (flat_cur / denom)
                     ratio = torch.nan_to_num(ratio, nan=1.0, posinf=self.max_ratio, neginf=self.min_ratio)
                     ratio = torch.clamp(ratio, self.min_ratio, self.max_ratio)
+                    if self.min_grad_to_process > 0:
+                        small_mask = last_flat.abs() < self.min_grad_to_process
+                        ratio = torch.where(small_mask, torch.ones_like(ratio), ratio)
                     flat_cur.mul_(ratio)
 
             self.last_parameters_grads[id_group] = flat_cur
             scaled_views = [t.view(s) for t, s in zip(flat_cur.split(sizes), shapes)]
+            if weight_decay != 0:
+                torch._foreach_add_(scaled_views, params, alpha=weight_decay)
             torch._foreach_add_(params, scaled_views, alpha=-lr)
 
         return loss
