@@ -117,17 +117,20 @@ best_acc = 0  # best test accuracy
 
 
 class FastGpuSslLoader:
-    """Lossless GPU-resident batch loader for MixMatch on CIFAR10/CIFAR100/CINIC10L."""
+    """Lossless batch loader for MixMatch on CIFAR10/CIFAR100/CINIC10L/TinyImageNet."""
 
     def __init__(self, images_hwc_uint8, targets, batch_size, shuffle=False, drop_last=False,
-                 indices=None, mean=None, std=None):
-        if indices is not None:
-            imgs = images_hwc_uint8[indices]
+                 indices=None, mean=None, std=None, resident_on_gpu=True):
+        self.resident_on_gpu = resident_on_gpu
+        self.indices = np.asarray(indices, dtype=np.int64) if indices is not None else None
+        if resident_on_gpu:
+            imgs = images_hwc_uint8[indices] if indices is not None else images_hwc_uint8
+            arr = np.ascontiguousarray(np.transpose(imgs, (0, 3, 1, 2)))
+            self.x = torch.from_numpy(arr).cuda(non_blocking=True)
+            self.y = torch.as_tensor(targets, dtype=torch.long, device='cuda')
         else:
-            imgs = images_hwc_uint8
-        arr = np.ascontiguousarray(np.transpose(imgs, (0, 3, 1, 2)))
-        self.x = torch.from_numpy(arr).cuda(non_blocking=True)
-        self.y = torch.as_tensor(targets, dtype=torch.long, device='cuda')
+            self.x = images_hwc_uint8
+            self.y = np.asarray(targets, dtype=np.int64)
         self.batch_size = batch_size
         self.shuffle = shuffle
         self.drop_last = drop_last
@@ -145,20 +148,34 @@ class FastGpuSslLoader:
         return (self.n + self.batch_size - 1) // self.batch_size
 
     def __iter__(self):
-        perm = torch.randperm(self.n, device='cuda') if self.shuffle else None
         limit = (self.n // self.batch_size) * self.batch_size if self.drop_last else self.n
-        for start in range(0, limit, self.batch_size):
-            end = min(start + self.batch_size, self.n)
-            if perm is not None:
-                idx = perm[start:end]
-                bx = self.x.index_select(0, idx).float().div_(255.0)
-                by = self.y.index_select(0, idx)
-            else:
-                bx = self.x[start:end].float().div_(255.0)
-                by = self.y[start:end]
-            if self.mean is not None:
-                bx.sub_(self.mean).div_(self.std)
-            yield bx, by
+        if self.resident_on_gpu:
+            perm = torch.randperm(self.n, device='cuda') if self.shuffle else None
+            for start in range(0, limit, self.batch_size):
+                end = min(start + self.batch_size, self.n)
+                if perm is not None:
+                    idx = perm[start:end]
+                    bx = self.x.index_select(0, idx).float().div_(255.0)
+                    by = self.y.index_select(0, idx)
+                else:
+                    bx = self.x[start:end].float().div_(255.0)
+                    by = self.y[start:end]
+                if self.mean is not None:
+                    bx.sub_(self.mean).div_(self.std)
+                yield bx, by
+        else:
+            perm = np.random.permutation(self.n) if self.shuffle else None
+            for start in range(0, limit, self.batch_size):
+                end = min(start + self.batch_size, self.n)
+                local_idx = perm[start:end] if perm is not None else slice(start, end)
+                real_idx = self.indices[local_idx] if self.indices is not None else local_idx
+                bx_np = np.ascontiguousarray(np.transpose(self.x[real_idx], (0, 3, 1, 2)))
+                by_np = self.y[local_idx]
+                bx = torch.from_numpy(bx_np).cuda(non_blocking=True).float().div_(255.0)
+                by = torch.from_numpy(by_np).cuda(non_blocking=True)
+                if self.mean is not None:
+                    bx.sub_(self.mean).div_(self.std)
+                yield bx, by
 
 
 def main():
@@ -207,26 +224,31 @@ def main():
 
     if args.dataset_name == 'Criteo':
         labeled_trainloader, unlabeled_trainloader, test_loader, train_complete_trainloader = zip_
-    elif args.dataset_name in ['CIFAR10', 'CIFAR100', 'CINIC10L']:
-        mean = [0.47889522, 0.47227842, 0.43047404] if args.dataset_name == 'CINIC10L' else None
-        std = [0.24205776, 0.23828046, 0.25874835] if args.dataset_name == 'CINIC10L' else None
+    elif args.dataset_name in ['CIFAR10', 'CIFAR100', 'CINIC10L', 'TinyImageNet']:
+        if args.dataset_name == 'CINIC10L':
+            mean, std = [0.47889522, 0.47227842, 0.43047404], [0.24205776, 0.23828046, 0.25874835]
+        elif args.dataset_name == 'TinyImageNet':
+            mean, std = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
+        else:
+            mean, std = None, None
+        on_gpu = (args.dataset_name != 'TinyImageNet')
         dataset_bs = args.batch_size * 10
         labeled_trainloader = FastGpuSslLoader(
             train_labeled_set.data, train_labeled_set.targets, batch_size=args.batch_size,
             shuffle=True, drop_last=True, indices=getattr(train_labeled_set, 'indices', None),
-            mean=mean, std=std)
+            mean=mean, std=std, resident_on_gpu=on_gpu)
         unlabeled_trainloader = FastGpuSslLoader(
             train_unlabeled_set.data, train_unlabeled_set.targets, batch_size=args.batch_size,
             shuffle=True, drop_last=True, indices=getattr(train_unlabeled_set, 'indices', None),
-            mean=mean, std=std)
+            mean=mean, std=std, resident_on_gpu=on_gpu)
         test_loader = FastGpuSslLoader(
             test_set.data, test_set.targets, batch_size=dataset_bs,
             shuffle=False, drop_last=False, indices=getattr(test_set, 'indices', None),
-            mean=mean, std=std)
+            mean=mean, std=std, resident_on_gpu=on_gpu)
         train_complete_trainloader = FastGpuSslLoader(
             train_complete_dataset.data, train_complete_dataset.targets, batch_size=dataset_bs,
             shuffle=True, drop_last=True, indices=getattr(train_complete_dataset, 'indices', None),
-            mean=mean, std=std)
+            mean=mean, std=std, resident_on_gpu=on_gpu)
     else:
         labeled_trainloader = data.DataLoader(train_labeled_set, batch_size=args.batch_size, shuffle=True,
                                               num_workers=0, pin_memory=True,

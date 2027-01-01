@@ -89,14 +89,17 @@ class VflFramework(nn.Module):
         self.loss_func_bottom_model = utils.keep_predict_loss
 
         # bottom model A
+        bottom_out_dim = 2 if (args.dataset == 'Criteo' and not args.use_top_model) else None
         self.malicious_bottom_model_a = model_sets.BottomModel(dataset_name=args.dataset).get_model(
             half=args.half,
-            is_adversary=True
+            is_adversary=True,
+            out_dim=bottom_out_dim,
         )
         # bottom model B
         self.benign_bottom_model_b = model_sets.BottomModel(dataset_name=args.dataset).get_model(
             half=args.half,
-            is_adversary=False
+            is_adversary=False,
+            out_dim=bottom_out_dim,
         )
         # top model
         self.top_model = model_sets.TopModel(dataset_name=args.dataset).get_model()
@@ -454,11 +457,17 @@ class FastGpuImageLoader:
     Mathematically identical to DataLoader(ToTensor + optional Normalize, batch_size, shuffle).
     """
 
-    def __init__(self, images_hwc_uint8, targets, batch_size, shuffle=False, mean=None, std=None):
+    def __init__(self, images_hwc_uint8, targets, batch_size, shuffle=False, mean=None, std=None,
+                 resident_on_gpu=True):
         import numpy as np
-        arr = np.ascontiguousarray(np.transpose(images_hwc_uint8, (0, 3, 1, 2)))
-        self.x = torch.from_numpy(arr).cuda(non_blocking=True)  # uint8 [N, C, H, W] on GPU
-        self.y = torch.as_tensor(targets, dtype=torch.long, device='cuda')
+        self.resident_on_gpu = resident_on_gpu
+        if resident_on_gpu:
+            arr = np.ascontiguousarray(np.transpose(images_hwc_uint8, (0, 3, 1, 2)))
+            self.x = torch.from_numpy(arr).cuda(non_blocking=True)  # uint8 [N, C, H, W] on GPU
+            self.y = torch.as_tensor(targets, dtype=torch.long, device='cuda')
+        else:
+            self.x = images_hwc_uint8  # uint8 [N, H, W, C] numpy array / mmap in RAM (0 VRAM)
+            self.y = np.asarray(targets, dtype=np.int64)
         self.batch_size = batch_size
         self.shuffle = shuffle
         self.n = len(self.y)
@@ -475,24 +484,41 @@ class FastGpuImageLoader:
         return (self.n + self.batch_size - 1) // self.batch_size
 
     def __iter__(self):
-        if self.shuffle:
-            perm = torch.randperm(self.n, device='cuda')
+        if self.resident_on_gpu:
+            perm = torch.randperm(self.n, device='cuda') if self.shuffle else None
+            for start in range(0, self.n, self.batch_size):
+                end = min(start + self.batch_size, self.n)
+                if perm is not None:
+                    idx = perm[start:end]
+                    self.last_batch_indices = idx
+                    bx = self.x.index_select(0, idx).float().div_(255.0)
+                    by = self.y.index_select(0, idx)
+                else:
+                    self.last_batch_indices = torch.arange(start, end, device='cuda')
+                    bx = self.x[start:end].float().div_(255.0)
+                    by = self.y[start:end]
+                if self.mean is not None:
+                    bx.sub_(self.mean).div_(self.std)
+                yield bx, by
         else:
-            perm = None
-        for start in range(0, self.n, self.batch_size):
-            end = min(start + self.batch_size, self.n)
-            if perm is not None:
-                idx = perm[start:end]
-                self.last_batch_indices = idx
-                bx = self.x.index_select(0, idx).float().div_(255.0)
-                by = self.y.index_select(0, idx)
-            else:
-                self.last_batch_indices = torch.arange(start, end, device='cuda')
-                bx = self.x[start:end].float().div_(255.0)
-                by = self.y[start:end]
-            if self.mean is not None:
-                bx.sub_(self.mean).div_(self.std)
-            yield bx, by
+            import numpy as np
+            perm = np.random.permutation(self.n) if self.shuffle else None
+            for start in range(0, self.n, self.batch_size):
+                end = min(start + self.batch_size, self.n)
+                if perm is not None:
+                    idx = perm[start:end]
+                    self.last_batch_indices = torch.from_numpy(idx).cuda(non_blocking=True)
+                    bx_np = np.ascontiguousarray(np.transpose(self.x[idx], (0, 3, 1, 2)))
+                    by_np = self.y[idx]
+                else:
+                    self.last_batch_indices = torch.arange(start, end, device='cuda')
+                    bx_np = np.ascontiguousarray(np.transpose(self.x[start:end], (0, 3, 1, 2)))
+                    by_np = self.y[start:end]
+                bx = torch.from_numpy(bx_np).cuda(non_blocking=True).float().div_(255.0)
+                by = torch.from_numpy(by_np).cuda(non_blocking=True)
+                if self.mean is not None:
+                    bx.sub_(self.mean).div_(self.std)
+                yield bx, by
 
 
 def set_loaders():
@@ -514,6 +540,15 @@ def set_loaders():
                                           batch_size=args.batch_size, shuffle=True, mean=mean, std=std)
         test_loader = FastGpuImageLoader(test_dataset.data, test_dataset.targets,
                                          batch_size=args.batch_size, shuffle=False, mean=mean, std=std)
+    elif args.dataset == 'TinyImageNet':
+        mean = [0.485, 0.456, 0.406]
+        std = [0.229, 0.224, 0.225]
+        train_loader = FastGpuImageLoader(train_dataset.data, train_dataset.targets,
+                                          batch_size=args.batch_size, shuffle=True, mean=mean, std=std,
+                                          resident_on_gpu=False)
+        test_loader = FastGpuImageLoader(test_dataset.data, test_dataset.targets,
+                                         batch_size=args.batch_size, shuffle=False, mean=mean, std=std,
+                                         resident_on_gpu=False)
     else:
         train_loader = torch.utils.data.DataLoader(
             dataset=train_dataset,
@@ -529,7 +564,7 @@ def set_loaders():
         )
     # check size_bottom_out and num_classes
     if args.use_top_model is False:
-        if dataset_setup.size_bottom_out != dataset_setup.num_classes:
+        if dataset_setup.size_bottom_out != dataset_setup.num_classes and args.dataset != 'Criteo':
             raise Exception('If no top model is used,'
                             ' output tensor of the bottom model must equal to number of classes.')
     return train_loader, test_loader
@@ -679,8 +714,8 @@ def main():
             print('Evaluation on the testing dataset:')
             test_per_epoch(test_loader=val_loader, framework=model, k=args.k, loss_func_top_model=model.loss_func_top_model)
 
-    # Automatic post-training health check to detect passive-party collapse
-    if args.dataset in ['CIFAR10', 'CIFAR100', 'CINIC10L']:
+    # Automatic post-training health check to detect passive/active-party collapse
+    if args.dataset in ['CIFAR10', 'CIFAR100', 'CINIC10L', 'TinyImageNet', 'BCW', 'Criteo']:
         model.malicious_bottom_model_a.eval()
         model.benign_bottom_model_b.eval()
         model.top_model.eval()
@@ -702,8 +737,12 @@ def main():
                 out_f = model.top_model(ea, eb)
                 out_a = model.top_model(ea, torch.zeros_like(eb))
                 out_b = model.top_model(torch.zeros_like(ea), eb)
-                w_a = model.top_model.fc1top.weight[:, :ea.size(1)].norm().item()
-                w_b = model.top_model.fc1top.weight[:, ea.size(1):].norm().item()
+                fc1 = getattr(model.top_model, 'fc1top', getattr(model.top_model, 'fc1_top', None))
+                if fc1 is not None:
+                    w_a = fc1.weight[:, :ea.size(1)].norm().item()
+                    w_b = fc1.weight[:, ea.size(1):].norm().item()
+                else:
+                    w_a, w_b = 0.0, 0.0
             else:
                 out_f = ea + eb
                 out_a = ea
@@ -721,6 +760,8 @@ def main():
             )
             if pa_norm < 1.0 or ea_std < 1e-4:
                 print("[HealthCheck WARNING] Passive bottom_model_a collapsed! ASR will be artificially random.")
+            if pb_norm < 0.5:
+                print("[HealthCheck WARNING] Active bottom_model_b starved/collapsed!")
 
     # save model state_dicts (PyTorch 2.x safe, avoids pickling optimizer/dynamo internals with dill)
     torch.save({

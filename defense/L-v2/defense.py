@@ -96,22 +96,38 @@ class Lv2Defense(Lv1Defense):
         self.mode = "anchored"
         self.k_min = max(2, min(getattr(args, "lv2_k_min", 3), self.num_classes))
         self.k_max = max(self.k_min, min(getattr(args, "lv2_k_max", 6), self.num_classes))
-        self.eta_min = float(max(0.1, min(getattr(args, "lv2_eta_min", 0.90), 1.0)))
+        self.eta_min = float(max(0.1, min(getattr(args, "lv2_eta_min", 0.96), 1.0)))
         self.eta_max = float(max(self.eta_min, min(getattr(args, "lv2_eta_max", 1.00), 1.0)))
         self.beta = float(getattr(args, "lv2_beta", 0.6))
-        self.grad_damp = float(getattr(args, "lv2_grad_damp", 0.30))
-        self.grad_noise = float(getattr(args, "lv2_grad_noise", 0.15))
+        self.grad_damp = float(getattr(args, "lv2_grad_damp", 0.40))
+        self.grad_noise = float(getattr(args, "lv2_grad_noise", 0.25))
+        self.active_anchor = float(getattr(args, "lv2_active_anchor", 0.5))
+        cond_priv_raw = getattr(args, "lv2_cond_priv", "True")
+        self.cond_priv = (
+            cond_priv_raw.lower() == "true"
+            if isinstance(cond_priv_raw, str)
+            else bool(cond_priv_raw)
+        )
+        self.priv_eb_drop = float(getattr(args, "lv2_priv_eb_drop", 0.2))
 
         self.momentum = float(getattr(args, "momentum", 0.9))
         self.weight_decay = float(getattr(args, "weight_decay", 5e-4))
         self.stone1 = int(getattr(args, "stone1", 50))
         self.stone2 = int(getattr(args, "stone2", 85))
 
-        # Lazily initialized on first batch once emb_a dim is known
+        # Lazily initialized on first batch once embedding dims are known
         self.priv_head: Optional[nn.Module] = None
         self.priv_optimizer: Optional[optim.Optimizer] = None
         self.priv_scheduler = None
         self.priv_criterion = nn.CrossEntropyLoss()
+
+        # Server-local Active Anchor Head T_act(H_B): guarantees bm_b never starves
+        # under strong AMC (MaliciousSGD) while leaking 0 bits to Passive Party.
+        self.act_head: Optional[nn.Module] = None
+        self.act_optimizer: Optional[optim.Optimizer] = None
+        self.act_scheduler = None
+        self.act_criterion = nn.CrossEntropyLoss()
+        self._act_step_pending: bool = False
 
         # Cached per-batch passive dependency risk r_B for protect_gradients()
         self._last_passive_risk: Optional[torch.Tensor] = None
@@ -119,10 +135,10 @@ class Lv2Defense(Lv1Defense):
     def uses_decoupled_passive_grad(self) -> bool:
         return True
 
-    def _ensure_priv_head(self, emb_dim: int, device: torch.device) -> None:
+    def _ensure_priv_head(self, in_dim: int, device: torch.device) -> None:
         if self.priv_head is not None:
             return
-        self.priv_head = _PrivacyAuxHead(emb_dim, self.num_classes).to(device)
+        self.priv_head = _PrivacyAuxHead(in_dim, self.num_classes).to(device)
         self.priv_optimizer = optim.SGD(
             self.priv_head.parameters(),
             lr=self.lr,
@@ -135,10 +151,51 @@ class Lv2Defense(Lv1Defense):
             gamma=self.step_gamma,
         )
         print(
-            f"[l-v2] Initialized server-local Privacy Head T_priv({emb_dim}->{self.num_classes}) | "
+            f"[l-v2] Initialized server-local Privacy Head T_priv({in_dim}->{self.num_classes}, cond={self.cond_priv}) | "
             f"coupled k in [{self.k_min}, {self.k_max}], eta in [{self.eta_min:.2f}, {self.eta_max:.2f}], "
-            f"beta={self.beta}, gd={self.grad_damp}, gn={self.grad_noise}"
+            f"beta={self.beta}, gd={self.grad_damp}, gn={self.grad_noise}, anchor={self.active_anchor}"
         )
+
+    def _ensure_act_head(self, emb_dim: int, device: torch.device) -> None:
+        if self.act_head is not None:
+            return
+        self.act_head = _PrivacyAuxHead(emb_dim, self.num_classes).to(device)
+        self.act_optimizer = optim.SGD(
+            self.act_head.parameters(),
+            lr=self.lr,
+            momentum=self.momentum,
+            weight_decay=self.weight_decay,
+        )
+        self.act_scheduler = optim.lr_scheduler.MultiStepLR(
+            self.act_optimizer,
+            milestones=[self.stone1, self.stone2],
+            gamma=self.step_gamma,
+        )
+        print(
+            f"[l-v2] Initialized server-local Active Anchor Head T_act({emb_dim}->{self.num_classes}) "
+            f"with lambda_B={self.active_anchor}"
+        )
+
+    def compute_aux_loss(
+        self,
+        emb_a: torch.Tensor,
+        emb_b: torch.Tensor,
+        hard_target: torch.Tensor,
+        effective_target: torch.Tensor,
+        logits: torch.Tensor,
+    ) -> Optional[torch.Tensor]:
+        """Active-branch anti-starvation anchor loss on emb_b only (0 bits leak to emb_a)."""
+        if self.active_anchor <= 0.0 or emb_b is None:
+            return None
+        # Only active on Dual-Head path (when top_model is used, i.e., effective_target is 1D hard labels)
+        if effective_target.dim() != 1:
+            return None
+        self._ensure_act_head(emb_b.size(1), emb_b.device)
+        self.act_head.train(mode=True)
+        self.act_optimizer.zero_grad()
+        logits_act = self.act_head(emb_b)
+        self._act_step_pending = True
+        return self.active_anchor * self.act_criterion(logits_act, hard_target)
 
     @staticmethod
     def _compute_passive_dependency_risk(
@@ -296,7 +353,13 @@ class Lv2Defense(Lv1Defense):
         if self.teacher is None:
             raise RuntimeError("Lv2Defense.prepare() must be called before training.")
 
-        self._ensure_priv_head(emb_a.size(1), emb_a.device)
+        # Step Active Anchor Head T_act whose gradients were just populated by loss_framework.backward()
+        if self._act_step_pending and self.act_optimizer is not None:
+            self.act_optimizer.step()
+            self._act_step_pending = False
+
+        in_dim = (emb_a.size(1) + emb_b.size(1)) if (self.cond_priv and emb_b is not None) else emb_a.size(1)
+        self._ensure_priv_head(in_dim, emb_a.device)
         q_priv = self._compute_dual_view_soft_targets(
             x_b=x_b,
             hard_target=hard_target,
@@ -309,7 +372,14 @@ class Lv2Defense(Lv1Defense):
 
         self.priv_head.train(mode=True)
         ea_var = emb_a.detach().clone().requires_grad_(True)
-        logits_priv = self.priv_head(ea_var)
+        if self.cond_priv and emb_b is not None:
+            eb_ctx = emb_b.detach()
+            if self.priv_eb_drop > 0.0:
+                eb_ctx = F.dropout(eb_ctx, p=self.priv_eb_drop, training=True)
+            priv_in = torch.cat([ea_var, eb_ctx], dim=1)
+        else:
+            priv_in = ea_var
+        logits_priv = self.priv_head(priv_in)
         loss_priv = self.priv_criterion(logits_priv, q_priv)
         self.priv_optimizer.zero_grad()
         loss_priv.backward()
@@ -364,10 +434,17 @@ class Lv2Defense(Lv1Defense):
     def on_epoch_end(self, epoch: int, framework) -> None:
         if self.priv_scheduler is not None:
             self.priv_scheduler.step()
+        if self.act_scheduler is not None:
+            self.act_scheduler.step()
 
     def tag(self) -> str:
-        return (
+        base = (
             f"_lv2dh-k={self.k_min}-{self.k_max}"
             f"-eta={self.eta_min}-{self.eta_max}"
             f"-b={self.beta}-gd={self.grad_damp}-gn={self.grad_noise}"
         )
+        if self.active_anchor > 0.0:
+            base += f"-aa={self.active_anchor}"
+        if self.cond_priv:
+            base += f"-cp={self.priv_eb_drop}"
+        return base

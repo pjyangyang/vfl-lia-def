@@ -296,13 +296,13 @@ class TopModelForCriteo(nn.Module):
 
 class BottomModelForCriteo(nn.Module):
 
-    def __init__(self, half=14, is_adversary=False):
+    def __init__(self, half=14, is_adversary=False, out_dim=4):
         super(BottomModelForCriteo, self).__init__()
         if not is_adversary:
             half = D_ - half
         self.fc1 = nn.Linear(half, 64)
         self.fc2 = nn.Linear(64, 16)
-        self.fc3 = nn.Linear(16, 4)
+        self.fc3 = nn.Linear(16, out_dim)
 
     def forward(self, x):
         x = self.fc1(x)
@@ -362,7 +362,7 @@ class BottomModel:
     def __init__(self, dataset_name):
         self.dataset_name = dataset_name
 
-    def get_model(self, half, is_adversary, n_labels=10):
+    def get_model(self, half, is_adversary, n_labels=10, out_dim=None):
         if self.dataset_name == 'ImageNet':
             return BottomModelForImageNet()
         elif self.dataset_name == 'CIFAR10':
@@ -376,7 +376,7 @@ class BottomModel:
         elif self.dataset_name == 'Yahoo':
             return BottomModelForYahoo(n_labels)
         elif self.dataset_name == 'Criteo':
-            return BottomModelForCriteo(half, is_adversary)
+            return BottomModelForCriteo(half, is_adversary, out_dim=4 if out_dim is None else out_dim)
         elif self.dataset_name == 'BCW':
             return BottomModelForBcw(half, is_adversary)
         else:

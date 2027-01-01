@@ -145,7 +145,7 @@ def add_defense_args(parser) -> None:
     group.add_argument(
         "--lv2-eta-min",
         type=float,
-        default=0.90,
+        default=0.96,
         help="L-v2 minimum k-anonymity tightness eta_min in (0, 1]: eps_priv = eta * (k - 1) / k",
     )
     group.add_argument(
@@ -163,12 +163,30 @@ def add_defense_args(parser) -> None:
     group.add_argument(
         "--lv2-grad-damp",
         type=float,
-        default=0.30,
+        default=0.40,
         help="L-v2 anti-AMC passive gradient damping & norm-balance factor (0 disables damping)",
     )
     group.add_argument(
         "--lv2-grad-noise",
         type=float,
-        default=0.15,
+        default=0.25,
         help="L-v2 risk-scaled relative directional noise sigma_g on passive gradient (0 disables noise)",
+    )
+    group.add_argument(
+        "--lv2-active-anchor",
+        type=float,
+        default=0.5,
+        help="L-v2 active-branch auxiliary anchor loss weight lambda_B on T_act(emb_b) to prevent active starvation under AMC (0 disables)",
+    )
+    group.add_argument(
+        "--lv2-cond-priv",
+        type=str,
+        default="True",
+        help="Condition L-v2 Privacy Head on detached active embedding T_priv(H_A, sg(H_B)) to eliminate top-k support-set fingerprinting (True/False)",
+    )
+    group.add_argument(
+        "--lv2-priv-eb-drop",
+        type=float,
+        default=0.2,
+        help="Dropout probability on sg(H_B) inside conditional Privacy Head T_priv(H_A, sg(H_B)) to prevent passive bm_a collapse",
     )

@@ -22,6 +22,7 @@ import ast
 import os
 from typing import Callable
 
+import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -256,11 +257,16 @@ class KDkDefense(DefenseBase):
         # Lossless offline Teacher logits cache (KDk paper Sec. 5.2: single pass before VFL)
         if hasattr(train_loader, "x") and hasattr(train_loader, "n"):
             logits_chunks = []
-            bs_cache = 512
+            bs_cache = 256
+            on_gpu = getattr(train_loader, "resident_on_gpu", True)
             with torch.no_grad():
                 for start in range(0, train_loader.n, bs_cache):
                     end = min(start + bs_cache, train_loader.n)
-                    bx = train_loader.x[start:end].float().div_(255.0).to(self.device)
+                    if on_gpu:
+                        bx = train_loader.x[start:end].float().div_(255.0).to(self.device)
+                    else:
+                        bx_np = np.ascontiguousarray(np.transpose(train_loader.x[start:end], (0, 3, 1, 2)))
+                        bx = torch.from_numpy(bx_np).to(self.device, non_blocking=True).float().div_(255.0)
                     if getattr(train_loader, "mean", None) is not None:
                         bx.sub_(train_loader.mean.to(self.device)).div_(train_loader.std.to(self.device))
                     _, x_b = split_data_fn(bx)
@@ -268,7 +274,7 @@ class KDkDefense(DefenseBase):
             self._cached_teacher_logits = torch.cat(logits_chunks, dim=0)
             print(
                 f"[{self.name}] Cached offline teacher logits for {self._cached_teacher_logits.size(0)} "
-                f"training samples (100% lossless, avoids redundant ResNet-50 passes)."
+                f"training samples (100% lossless, avoids redundant Teacher passes)."
             )
 
     def _get_teacher_logits(self, x_b: torch.Tensor, sample_indices=None) -> torch.Tensor:

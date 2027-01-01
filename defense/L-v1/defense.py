@@ -145,6 +145,9 @@ class Lv1Defense(KDkDefense):
         k_float = self.k_min + risk * (self.k_max - self.k_min)
         k_i = torch.floor(k_float + 0.5).long().clamp(self.k_min, self.k_max)
         eps_i = self.eps_min + risk * (self.eps_max - self.eps_min)
+        # Never exceed uniform k_i-anonymity ceiling (k_i - 1) / k_i (critical for 2-class datasets)
+        max_eps = (k_i.float() - 1.0) / k_i.float() - 1e-3
+        eps_i = torch.minimum(eps_i, max_eps)
         return k_i, eps_i
 
     def build_adaptive_soft_labels(
